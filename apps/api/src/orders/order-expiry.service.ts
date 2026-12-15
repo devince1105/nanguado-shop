@@ -62,7 +62,7 @@ export class OrderExpiryService implements OnModuleInit, OnModuleDestroy {
     if (attempts.some((a) => a.status === "created" && a.lastCheckedAt && a.lastCheckedAt > expiresAt && Date.now() - a.lastCheckedAt.getTime() < 10 * 60_000)) return;
     try {
       for (const attempt of attempts) {
-        const outcome = await this.payments.reconcile(attempt);
+        const outcome = await this.payments.reconcile(attempt, 30);
         if (!UNPAID_OUTCOMES.includes(outcome)) return;
         // 供應商曾通知「結果待確認」，而查詢也還沒有定論：不可視為未付款
         const waiting =

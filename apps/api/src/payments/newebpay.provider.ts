@@ -19,6 +19,10 @@ const DEFINITE_FAILURES = new Set(
     "TRA10095 TRA10675 TRA10702 TRA11002 TRA20002 TRA20011 TRA20028 TRA40014").split(" "),
 );
 
+/** 同一商店已有相同訂單編號：另一個付款頁先送出了，不代表付款失敗 */
+const DUPLICATE_ORDER = "MPG03008";
+const METHOD_BY_TYPE: Record<string, PaymentMethod> = { CREDIT: "credit", VACC: "atm", CVS: "cvs_code", BARCODE: "barcode", LINEPAY: "linepay" };
+
 const text = (v: unknown) => (v === undefined || v === null ? "" : String(v));
 const timestamp = () => String(Math.floor(Date.now() / 1000));
 const stage = (v: unknown): SettlementStage | null => ({ "0": "none", "1": "requested", "2": "processing", "3": "done" } as const)[text(v)] ?? null;
@@ -91,6 +95,9 @@ export class NewebpayProvider implements PaymentProvider {
   get merchantId() {
     return this.enabled ? this.cfg.merchantId : null;
   }
+  get reusesTradeNo() {
+    return this.enabled && this.cfg.reuseOrderNo;
+  }
   get methods(): PaymentMethod[] {
     return this.enabled ? this.cfg.methods : [];
   }
@@ -153,10 +160,11 @@ export class NewebpayProvider implements PaymentProvider {
       merchantTradeNo: text(r.MerchantOrderNo),
       amount: parseAmount(r.Amt),
       currency: "TWD",
-      state: !ok ? "failed" : paid ? "paid" : "pending",
+      state: ok ? (paid ? "paid" : "pending") : reply.status === DUPLICATE_ORDER ? "pending" : "failed",
       simulated: reply.message.includes("模擬"),
       providerTradeNo: text(r.TradeNo) || undefined,
       paymentType: text(r.PaymentType).slice(0, 50) || undefined,
+      method: METHOD_BY_TYPE[text(r.PaymentType)],
       paidAt: paid ? parseTaipeiTime(r.PayTime) : undefined,
       instructions: ok && !paid ? parseInstructions(r) : undefined,
       code: reply.status.slice(0, 20),
@@ -186,13 +194,22 @@ export class NewebpayProvider implements PaymentProvider {
     return { name: "newebpay-lock", subject: this.cfg.merchantId, max: 1, windowSec: 4 * 3600 };
   }
 
+  /** 供後台與警示使用的查詢狀態 */
+  async queryHealth() {
+    if (!this.enabled) return null;
+    const [lock, unknown] = await Promise.all([this.limits.peek(this.queryLock), this.limits.peek(this.missBudget)]);
+    const { max } = this.missBudget;
+    return { lockedUntil: lock?.resetAt.toISOString() ?? null, unknownUsed: Math.min(unknown?.count ?? 0, max), unknownMax: max, unknownResetAt: unknown?.resetAt.toISOString() ?? null };
+  }
+
   async queryTrade(attempt: PaymentAttempt): Promise<TradeResult> {
     const cfg = this.cfg;
+    const known = Boolean(attempt.providerTradeNo || attempt.instructions || ["paid", "exception"].includes(attempt.status));
     try {
       await this.limits.assertAvailable(this.queryLock);
       // 確定存在的交易不受查無額度限制，退款與入帳查詢不會被其他客人的棄單影響
-      const known = attempt.providerTradeNo || attempt.instructions || ["paid", "exception"].includes(attempt.status);
-      if (!known) await this.limits.assertAvailable(this.missBudget);
+      // 送出前先占用額度：多個執行個體同時查詢也不會超過上限
+      if (!known) await this.limits.consume(this.missBudget);
     } catch {
       throw new TradeDeferredError("藍新查詢次數已達上限，稍後再試");
     }
@@ -204,7 +221,7 @@ export class NewebpayProvider implements PaymentProvider {
       throw new TradeUnknownError(`藍新查詢失敗：${(err as Error).message}`);
     }
     if (reply.status === "TRA10021") {
-      await this.limits.consume(this.missBudget).catch(() => undefined);
+      if (known) await this.limits.consume(this.missBudget).catch(() => undefined);
       return { merchantId: cfg.merchantId, merchantTradeNo: attempt.merchantTradeNo, amount: 0, currency: "TWD", state: "not_found", simulated: false, code: reply.status };
     }
     if (reply.status === "TRA10071") await this.limits.consume(this.queryLock).catch(() => undefined);
@@ -220,7 +237,7 @@ export class NewebpayProvider implements PaymentProvider {
     if (!state) throw new TradeUnknownError(`藍新回傳未知狀態 ${status.slice(0, 20)}`);
     const instructions = state === "pending" ? parseInstructions(r) : undefined;
     // 已取號但內容無法解讀：帳號可能仍可繳費，不可視為未付款
-    if (state === "pending" && methodInfo(attempt.method).deferred && !instructions && (text(r.PayInfo) || /^[1-9]/.test(text(r.ExpireDate)))) {
+    if (state === "pending" && methodInfo(METHOD_BY_TYPE[text(r.PaymentType)] ?? attempt.method).deferred && !instructions && (text(r.PayInfo) || /^[1-9]/.test(text(r.ExpireDate)))) {
       throw new TradeUnknownError("藍新繳費資訊格式不符");
     }
     return {
@@ -232,6 +249,7 @@ export class NewebpayProvider implements PaymentProvider {
       simulated: false,
       providerTradeNo: text(r.TradeNo) || undefined,
       paymentType: text(r.PaymentType).slice(0, 50) || undefined,
+      method: METHOD_BY_TYPE[text(r.PaymentType)],
       paidAt: state === "paid" ? parseTaipeiTime(r.PayTime) : undefined,
       instructions,
       settlement: ["paid", "refunded"].includes(state) || status === "3" ? this.settlement(r, status) : undefined,

@@ -15,7 +15,9 @@ export function paymentView(order: Order, attempts: PaymentAttempt[], returned =
   const received = attempts.filter((a) => a.status === "paid");
   if (order.paymentType === "CVS_COD") return view(order.status === "cancelled" ? "cancelled" : "cod", "超商貨到付款");
 
-  const settled = received.find((a) => a.merchantTradeNo === order.merchantTradeNo) ?? received[0];
+  // 重複付款退掉其中一筆後，訂單仍由另一筆付清
+  const kept = received.filter((a) => a.refundedAmount < (a.amount ?? order.totalAmount));
+  const settled = (kept.length ? kept : received).find((a) => a.merchantTradeNo === order.merchantTradeNo) ?? kept[0] ?? received[0];
   if (settled || order.isPaid) {
     const label = settled ? methodInfo(settled.method).label : "其他方式";
     if (settled && settled.refundedAmount >= (settled.amount ?? order.totalAmount)) return view("refunded", label);

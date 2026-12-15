@@ -1,12 +1,14 @@
-import { getDb, orders, paymentAttempts, paymentEvents, products, rateLimits, refunds, type Order } from "@repo/db";
+import { getDb, orderItems, orders, paymentAttempts, paymentEvents, products, rateLimits, refunds, type Order } from "@repo/db";
 import { randomInt, randomUUID } from "crypto";
 import { eq } from "drizzle-orm";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { APP_CONFIG, loadConfig, type AppConfig } from "../src/config/app-config";
+import { MailService } from "../src/mail/mail.service";
 import { OrderExpiryService } from "../src/orders/order-expiry.service";
 import { checkCode, checkValue, decryptTradeInfo, encryptTradeInfo, tradeSha } from "../src/payments/newebpay-crypto";
 import { NewebpayProvider, parseReply } from "../src/payments/newebpay.provider";
+import { PaymentAlertService } from "../src/payments/payment-alert.service";
 import { PaymentTransactionService } from "../src/payments/payment-transaction.service";
 import { RefundService } from "../src/payments/refund.service";
 import { createApp, createProduct, createUser, recipient, tokenFor, type TestApp } from "./helpers";
@@ -36,7 +38,7 @@ beforeEach(async () => {
   config.orderLimits.stockHoldMinutes = 30;
   Object.assign(config, {
     paymentProvider: "newebpay",
-    newebpay: { enabled: true, mode: "sandbox", merchantId: MID, baseUrl: "https://ccore.newebpay.com", methods: ["credit", "atm", "cvs_code"], expireDays: 1, refundApi: true, ...keys },
+    newebpay: { enabled: true, mode: "sandbox", merchantId: MID, baseUrl: "https://ccore.newebpay.com", methods: ["credit", "atm", "cvs_code"], expireDays: 1, refundApi: true, reuseOrderNo: true, ...keys },
   });
 });
 
@@ -117,7 +119,7 @@ describe("設定", () => {
   it("預設停用；正式環境須兩個開關、完整且非範例金鑰", () => {
     expect(loadConfig(base).newebpay.enabled).toBe(false);
     expect(loadConfig(base).paymentProvider).toBe("ecpay");
-    expect(load()).toMatchObject({ enabled: true, baseUrl: "https://core.newebpay.com", methods: ["credit"], expireDays: 1, refundApi: false });
+    expect(load()).toMatchObject({ enabled: true, baseUrl: "https://core.newebpay.com", methods: ["credit"], expireDays: 1, refundApi: false, reuseOrderNo: true });
     for (const over of [
       { NEWEBPAY_PRODUCTION_ENABLED: undefined },
       { NEWEBPAY_PRODUCTION_ENABLED: "1" },
@@ -139,6 +141,9 @@ describe("設定", () => {
   it("非正式環境不可連正式端點；停用原因不含金鑰", () => {
     expect(load({}, { ...base, APP_ENV: "staging" })).toMatchObject({ enabled: false });
     expect(load({ NEWEBPAY_MODE: "sandbox", NEWEBPAY_METHODS: "credit, atm" }, { ...base, APP_ENV: "staging" })).toMatchObject({ enabled: true, mode: "sandbox", baseUrl: "https://ccore.newebpay.com", methods: ["credit", "atm"] });
+    // 沙箱不可連接正式庫
+    const prodDb = { ...base, APP_ENV: "staging", DATABASE_URL: "postgresql://u:p@ep-noisy-hall-aobrkw7a-pooler.ap-southeast-1.aws.neon.tech/x" };
+    expect(load({ NEWEBPAY_MODE: "sandbox" }, prodDb)).toMatchObject({ enabled: false, reason: expect.stringContaining("正式資料庫") });
     const off = load({ NEWEBPAY_HASH_IV: "leaky-value" });
     expect(JSON.stringify(off)).not.toContain("leaky-value");
   });
@@ -354,12 +359,133 @@ describe("訂單頁付款狀態", () => {
   });
 });
 
+describe("重複付款", () => {
+  const all = (id: string) => getDb().query.paymentAttempts.findMany({ where: eq(paymentAttempts.orderId, id), orderBy: (a, { asc }) => asc(a.createdAt) });
+  const repay = (o: Placed, token: string, paymentMethod = "credit") => t.call("post", `/orders/${o.id}/repay`, { token, body: { paymentMethod } });
+  const form = (body: { payment: { params: Record<string, string> } }) => Object.fromEntries(new URLSearchParams(decryptTradeInfo(body.payment.params.TradeInfo, keys)));
+
+  it("未送出的付款頁沿用同一組編號，並行與換付款方式也只有一筆", async () => {
+    const { o, token } = await place();
+    const calls = gateway(() => NOT_FOUND);
+    const rs = await Promise.all([repay(o, token), repay(o, token, "atm"), repay(o, token)]);
+    for (const r of rs) {
+      expect(r.status).toBe(201);
+      expect(form(r.body).MerchantOrderNo).toBe(o.merchantTradeNo);
+    }
+    const last = form((await repay(o, token, "atm").expect(201)).body);
+    expect(last).toMatchObject({ VACC: "1", MerchantOrderNo: o.merchantTradeNo });
+    expect(await all(o.id)).toHaveLength(1);
+    expect(calls).toHaveLength(0);
+  });
+  it("另一頁已付款：藍新回報編號重複，不視為失敗；退款依實際付款方式", async () => {
+    const { o, token, p } = await place();
+    await repay(o, token, "atm").expect(201);
+    await send("notify", sealed({ Status: "MPG03008", Message: "已存在相同的商店訂單編號", Result: { MerchantID: MID, MerchantOrderNo: o.merchantTradeNo, Amt: 1000 } })).expect(200);
+    expect((await attemptOf(o.id)).status).toBe("created");
+    // 客人其實在舊的信用卡頁完成付款
+    await send("notify", paid(o)).expect(200);
+    expect(await attemptOf(o.id)).toMatchObject({ status: "paid", method: "credit" });
+    expect(await stock(p.id)).toBe(4);
+  });
+  it("舊頁先取得 ATM 帳號：不可再開新付款頁，庫存保留到繳費期限", async () => {
+    const { o, token } = await place("atm");
+    await repay(o, token, "credit").expect(201);
+    await send("customer", issued(o));
+    const a = await attemptOf(o.id);
+    expect(a).toMatchObject({ method: "atm", instructions: { account: "9900012345678" } });
+    expect((await order(o.id)).stockHoldExpiresAt!.getTime()).toBe(a.payableUntil!.getTime() + 30 * 60_000);
+    gateway((_, b) => queried(b, { TradeStatus: "0", PaymentType: "VACC", PayTime: "", PayInfo: "(031)9900012345678", ExpireDate: `${taipeiDate(1)} 23:59:59` }));
+    await repay(o, token).expect(409);
+  });
+  it("反覆重新付款不能無限延長庫存保留", async () => {
+    const { o, token } = await place();
+    const start = Date.now() - 80 * 60_000;
+    await getDb().update(orders).set({ createdAt: new Date(start), stockHoldExpiresAt: new Date(Date.now() + 60_000) }).where(eq(orders.id, o.id));
+    await repay(o, token).expect(201);
+    expect((await order(o.id)).stockHoldExpiresAt!.getTime()).toBe(start + 90 * 60_000);
+  });
+
+  /** 授權失敗後改用新編號，之後兩組都收到款項 */
+  async function paidTwice(price = 1000) {
+    const placed = await place("credit", price);
+    const { o, token } = placed;
+    await send("notify", sealed({ Status: "MPG03009", Message: "授權失敗", Result: result(o) })).expect(200);
+    gateway((_, b) => queried(b, { TradeStatus: "2", PayTime: "" }));
+    const second = form((await repay(o, token).expect(201)).body).MerchantOrderNo;
+    expect(second).not.toBe(o.merchantTradeNo);
+    const other = { ...o, merchantTradeNo: second } as Placed;
+    await Promise.all([send("notify", paid(o)), send("notify", paid(other)), send("notify", paid(o)), send("notify", paid(other))]);
+    return placed;
+  }
+  it("兩筆都入帳：只扣一次庫存、只有一組後續作業，並標記重複付款", async () => {
+    const { o, p } = await paidTwice();
+    expect((await all(o.id)).map((a) => a.status)).toEqual(["paid", "paid"]);
+    expect(await order(o.id)).toMatchObject({ status: "paid", isPaid: true, reviewReason: "duplicate_payment" });
+    expect(await stock(p.id)).toBe(4);
+    const jobs = await getDb().query.orderJobs.findMany({ where: (j, { eq }) => eq(j.orderId, o.id) });
+    expect(new Set(jobs.map((j) => j.type)).size).toBe(jobs.length);
+    expect(jobs.filter((j) => ["invoice", "paid_email"].includes(j.type))).toHaveLength(1);
+  });
+  it("退回其中一筆後自動結案，訂單仍為已付款；留下操作紀錄", async () => {
+    const { o, token } = await paidTwice();
+    const current = (await order(o.id)).merchantTradeNo;
+    const target = (await all(o.id)).find((a) => a.merchantTradeNo === current)!;
+    gateway((path, b) => (path.endsWith("QueryTradeInfo") ? queried(b, { CloseStatus: "0" }) : { Status: "SUCCESS", Message: "", Result: { MerchantOrderNo: b.MerchantOrderNo } }));
+    const r = await t.call("post", `/admin/orders/${o.id}/refunds`, { token: admin, body: { attemptId: target.id, amount: 1000, idempotencyKey: randomUUID() } }).expect(201);
+    expect(r.body.status).toBe("succeeded");
+    expect(await order(o.id)).toMatchObject({ status: "paid", reviewReason: null });
+    expect((await t.call("get", `/orders/${o.id}`, { token })).body.paymentInfo.state).toBe("paid");
+    const logs = await getDb().query.adminAuditLog.findMany({ where: (l, { eq }) => eq(l.targetId, o.id) });
+    expect(logs.some((l) => l.action === "POST /orders/:id/refunds" && l.result === "success")).toBe(true);
+  });
+  it("同時缺貨又重複付款：退款後仍保留缺貨標記", async () => {
+    const { o } = await paidTwice();
+    await getDb().update(orderItems).set({ stockDeducted: 0 }).where(eq(orderItems.orderId, o.id));
+    gateway((path, b) => (path.endsWith("QueryTradeInfo") ? queried(b, { CloseStatus: "0" }) : { Status: "SUCCESS", Message: "", Result: { MerchantOrderNo: b.MerchantOrderNo } }));
+    await t.call("post", `/admin/orders/${o.id}/refunds`, { token: admin, body: { attemptId: (await all(o.id))[0].id, amount: 1000, idempotencyKey: randomUUID() } }).expect(201);
+    expect((await order(o.id)).reviewReason).toBe("oversold");
+  });
+  it("警示信每件事只寄一次，失敗會重試，且不含客人資料", async () => {
+    const { o } = await paidTwice();
+    const alerts = t.app.get(PaymentAlertService);
+    const mail = vi.spyOn(t.app.get(MailService), "sendMail").mockResolvedValue({ sent: false });
+    config.alertEmail = null;
+    expect(await alerts.run()).toBe(0);
+    expect(mail).not.toHaveBeenCalled();
+    config.alertEmail = "owner@example.com";
+    expect(await alerts.run()).toBe(0);
+    mail.mockClear().mockResolvedValue({ sent: true });
+    await Promise.all([alerts.run(), alerts.run()]);
+    expect(await alerts.run()).toBe(0);
+    const sent = mail.mock.calls.map(([m]) => m.html).join("");
+    expect(sent.split(o.id).length - 1).toBe(1);
+    expect(sent).toContain("重複付款");
+    expect(sent).not.toMatch(new RegExp(`${recipient.recipientPhone}|${recipient.recipientEmail}`));
+    config.alertEmail = null;
+  });
+});
+
 describe("查詢與額度", () => {
+  it("多個執行個體同時對帳：同一筆只查一次，且不超過查無額度", async () => {
+    const a = await place();
+    await age(a.o.id, 25);
+    const calls = gateway(() => NOT_FOUND);
+    const svc = t.app.get(PaymentTransactionService);
+    await Promise.all([svc.reconcileOpen(), svc.reconcileOpen(), svc.reconcileOpen()]);
+    expect(calls.filter((c) => c.body.MerchantOrderNo === a.o.merchantTradeNo)).toHaveLength(1);
+
+    await getDb().delete(rateLimits);
+    const unknown = await attemptOf((await place()).o.id);
+    const burst = gateway(() => NOT_FOUND);
+    await Promise.allSettled(Array.from({ length: 25 }, () => provider.queryTrade(unknown)));
+    expect(burst).toHaveLength(10);
+    expect((await t.call("get", "/admin/payments/summary?month=2026-12", { token: admin })).body.query).toMatchObject({ lockedUntil: null, unknownUsed: 10, unknownMax: 10 });
+  });
   it("付款頁失效後查無交易：標為 expired 且不再查詢", async () => {
     const { o, p, token } = await place();
     const calls = gateway(() => NOT_FOUND);
     await t.call("post", `/orders/${o.id}/repay`, { token }).expect(201);
-    expect((await getDb().query.paymentAttempts.findMany({ where: eq(paymentAttempts.orderId, o.id) })).map((a) => a.status)).toEqual(["created", "created"]);
+    expect(calls).toHaveLength(0);
     await age(o.id, 40);
     await lapse(o.id);
     await expiry();
@@ -396,6 +522,7 @@ describe("查詢與額度", () => {
     gateway(() => NOT_FOUND);
     const a = await attemptOf(o.id);
     for (let i = 0; i < 10; i++) await provider.queryTrade(a);
+    await age(o.id, 25);
     await t.call("post", `/orders/${o.id}/repay`, { token }).expect(409);
     expect((await attemptOf(o.id)).checkCount).toBe(0);
     await age(o.id, 60);
@@ -406,7 +533,8 @@ describe("查詢與額度", () => {
     gateway((_, b) => queried(b));
     expect((await provider.queryTrade(await attemptOf(known.o.id))).state).toBe("paid");
   });
-  it("同一訂單未送出的付款頁有上限；並行重新付款只成立一筆", async () => {
+  it("不沿用編號時：未送出的付款頁有上限，並行重新付款只成立一筆", async () => {
+    cfg().reuseOrderNo = false;
     const { o, token } = await place();
     const calls = gateway(() => NOT_FOUND);
     const again = () => t.call("post", `/orders/${o.id}/repay`, { token });
@@ -425,6 +553,7 @@ describe("查詢與額度", () => {
   ])("結果不明（%s）：不可重新付款，也不取消訂單", async (_, reply) => {
     const { o, token } = await place();
     gateway((_p, b) => reply(b));
+    await send("return", sealed({ Status: "SUCCESS", Message: "", Result: result(o) }));
     await t.call("post", `/orders/${o.id}/repay`, { token }).expect(409);
     await age(o.id, 40);
     await lapse(o.id);
@@ -441,7 +570,7 @@ describe("查詢與額度", () => {
   });
   it("同一會員每小時重新付款次數有限", async () => {
     const { o, token } = await place();
-    gateway((_, b) => queried(b, { TradeStatus: "0", PayTime: "" }));
+    gateway(() => NOT_FOUND);
     for (let i = 0; i < 5; i++) await t.call("post", `/orders/${o.id}/repay`, { token }).expect(201);
     await t.call("post", `/orders/${o.id}/repay`, { token }).expect(429);
   });
@@ -452,7 +581,7 @@ describe("信用卡退款", () => {
   const CANCEL = "/API/CreditCard/Cancel";
   async function paidOrder(method = "credit") {
     const { o } = await place(method);
-    await send("notify", paid(o)).expect(200);
+    await send("notify", paid(o, method === "atm" ? { PaymentType: "VACC" } : {})).expect(200);
     return { o, attempt: await attemptOf(o.id) };
   }
   const ask = (o: Placed, attemptId: string, amount: number) => t.call("post", `/admin/orders/${o.id}/refunds`, { token: admin, body: { attemptId, amount, idempotencyKey: randomUUID() } });

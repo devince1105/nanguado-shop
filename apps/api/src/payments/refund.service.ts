@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
-import { getDb, orders, paymentAttempts, refunds, type PaymentAttempt, type Refund, type RefundStatus, type Tx } from "@repo/db";
+import { getDb, orderItems, orders, paymentAttempts, refunds, type PaymentAttempt, type Refund, type RefundStatus, type Tx } from "@repo/db";
 import { and, asc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { PaymentRouter } from "./payment-router";
 import { PaymentTransactionService } from "./payment-transaction.service";
@@ -86,7 +86,7 @@ export class RefundService implements OnModuleInit, OnModuleDestroy {
       limit: 20,
     });
     for (const attempt of due) {
-      await this.payments.reconcile(attempt).catch((err) => this.logger.warn(`請款狀態 ${attempt.merchantTradeNo}：${(err as Error).message}`));
+      await this.payments.reconcile(attempt, 60).catch((err) => this.logger.warn(`請款狀態 ${attempt.merchantTradeNo}：${(err as Error).message}`));
     }
   }
 
@@ -194,6 +194,20 @@ export class RefundService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /** 退回一筆後，訂單是否仍有多收的款項或缺貨（標記只能記一種原因，先前的可能已被覆蓋） */
+  private async remainingIssue(tx: Tx, orderId: string): Promise<"duplicate_payment" | "paid_after_cancel" | "oversold" | null> {
+    const [order] = await tx.select({ status: orders.status, isPaid: orders.isPaid }).from(orders).where(eq(orders.id, orderId));
+    const [{ kept }] = await tx
+      .select({ kept: sql<number>`count(*)::int` })
+      .from(paymentAttempts)
+      .where(and(eq(paymentAttempts.orderId, orderId), inArray(paymentAttempts.status, ["paid", "exception"]), sql`${paymentAttempts.refundedAmount} < coalesce(${paymentAttempts.amount}, 0)`));
+    if (order.status === "cancelled") return kept ? "paid_after_cancel" : null;
+    if (kept > 1) return "duplicate_payment";
+    if (order.status !== "paid") return null;
+    const [short] = await tx.select({ id: orderItems.id }).from(orderItems).where(and(eq(orderItems.orderId, orderId), sql`${orderItems.stockDeducted} < ${orderItems.quantity}`)).limit(1);
+    return short ? "oversold" : null;
+  }
+
   private async finish(tx: Tx, refundId: string, status: RefundStatus, { providerRef, note }: Pick<RefundOutcome, "providerRef" | "note">): Promise<Refund> {
     const [refund] = await tx
       .update(refunds)
@@ -207,10 +221,11 @@ export class RefundService implements OnModuleInit, OnModuleDestroy {
         .where(eq(paymentAttempts.id, refund.attemptId))
         .returning();
       if (attempt.refundedAmount >= (attempt.amount ?? 0)) {
-        // 退款即為這些異常的處理方式，全額退回後自動結案
+        // 退款即為這些異常的處理方式，全額退回後自動結案；仍有其他問題時保留
+        const rest = await this.remainingIssue(tx, refund.orderId);
         await tx
           .update(orders)
-          .set({ reviewReason: null, reviewAt: null })
+          .set({ reviewReason: rest, reviewAt: rest ? new Date() : null })
           .where(and(eq(orders.id, refund.orderId), inArray(orders.reviewReason, ["paid_after_cancel", "duplicate_payment", "refund_required", "unexpected_payment"])));
       }
     }

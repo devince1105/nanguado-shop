@@ -456,6 +456,8 @@ export type PaymentRow = OrderPaymentDetail["attempts"][number] & {
 export type PaymentSummary = {
   month: string;
   attention: number;
+  /** 藍新查詢額度；未啟用藍新時為 null */
+  query: { lockedUntil: string | null; unknownUsed: number; unknownMax: number; unknownResetAt: string | null } | null;
   providers: { provider: string; mode: string | null; count: number; received: number; refunded: number; awaitingCapture: number; fundDue: number; fundUnknown: number }[];
 };
 export const getPayments = (token: string, view: string, page: number) =>

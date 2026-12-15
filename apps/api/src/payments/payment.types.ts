@@ -17,6 +17,8 @@ export type TradeResult = {
   simulated: boolean;
   providerTradeNo?: string;
   paymentType?: string;
+  /** 客人實際使用的付款方式，可能與最後一次選擇的不同 */
+  method?: PaymentMethod;
   paidAt?: Date;
   /** 已取號：繳費帳號 / 代碼與期限 */
   instructions?: PaymentInstructions;
@@ -46,6 +48,8 @@ export interface PaymentProvider {
   readonly methods: PaymentMethod[];
   /** 付款頁的有效時間（毫秒）：逾時後仍查無交易即可確定不會再付款；null 表示無法確定 */
   readonly checkoutLifetimeMs: number | null;
+  /** 尚未送出的付款頁可沿用同一組編號；供應商保證同編號只能成立一筆交易 */
+  readonly reusesTradeNo: boolean;
   buildCheckout(order: Order, items: OrderItem[], attempt: PaymentAttempt): CheckoutForm;
   /** 驗簽並解析通知；簽章不合格回傳 null */
   parseCallback(payload: Record<string, unknown>): TradeResult | null;

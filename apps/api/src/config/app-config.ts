@@ -27,7 +27,7 @@ export type ServiceConfig =
   | { enabled: false; reason: string };
 
 export type NewebpayConfig =
-  | ({ enabled: true; methods: PaymentMethod[]; expireDays: number; refundApi: boolean } & EcpayCredentials)
+  | ({ enabled: true; methods: PaymentMethod[]; expireDays: number; refundApi: boolean; reuseOrderNo: boolean } & EcpayCredentials)
   | { enabled: false; reason: string };
 
 export type AppConfig = {
@@ -61,6 +61,8 @@ export type AppConfig = {
   };
   /** 保存天數；訂單個資目前只供盤點，不會自動處理 */
   retention: { auditLogDays: number; orderPiiDays: number };
+  /** 付款異常通知信箱；未設定則只在後台顯示 */
+  alertEmail: string | null;
   warnings: string[];
 };
 
@@ -152,6 +154,10 @@ function resolveEcpay(env: Env, kind: ServiceKind, isProduction: boolean): Servi
   return { enabled: true, mode, merchantId, hashKey, hashIV, baseUrl: PRODUCTION_URL[kind] };
 }
 
+/** 正式庫（Neon main 分支）的 endpoint 識別碼；與 packages/db/src/seed.ts 保持一致 */
+const PROD_DB_ENDPOINTS = ["ep-noisy-hall-aobrkw7a"];
+export const isProductionDatabase = (url = process.env.DATABASE_URL ?? "") => PROD_DB_ENDPOINTS.some((ep) => url.includes(ep));
+
 const NEWEBPAY_URL: Record<ServiceMode, string> = { sandbox: "https://ccore.newebpay.com", production: "https://core.newebpay.com" };
 /** 官方手冊範例與公開測試商店的金鑰 */
 const NEWEBPAY_SAMPLE_SECRETS = new Set(["Fs5cX1TGqYM2PpdbE14a9H83YQSQF5jn", "C6AcmfqJILwgnhIP"]);
@@ -169,6 +175,9 @@ function resolveNewebpay(env: Env, isProduction: boolean, errors: string[]): New
   if (isProduction && mode === "sandbox") return off("正式環境不允許 NEWEBPAY_MODE=sandbox");
   if (!isProduction && mode === "production") return off("非正式環境不允許 NEWEBPAY_MODE=production");
   if (mode === "production" && read(env, "NEWEBPAY_PRODUCTION_ENABLED") !== "true") return off("NEWEBPAY_PRODUCTION_ENABLED 未啟用");
+
+  // 測試付款不可改動正式訂單
+  if (mode === "sandbox" && isProductionDatabase(env.DATABASE_URL ?? "")) return off("NEWEBPAY_MODE=sandbox 不可連接正式資料庫");
 
   const merchantId = read(env, "NEWEBPAY_MERCHANT_ID");
   const hashKey = read(env, "NEWEBPAY_HASH_KEY");
@@ -193,6 +202,7 @@ function resolveNewebpay(env: Env, isProduction: boolean, errors: string[]): New
     methods: methods as PaymentMethod[],
     expireDays,
     refundApi: read(env, "NEWEBPAY_REFUND_API") === "true",
+    reuseOrderNo: read(env, "NEWEBPAY_REUSE_ORDER_NO") !== "false",
   };
 }
 
@@ -291,6 +301,9 @@ export function loadConfig(env: Env = process.env): AppConfig {
     orderPiiDays: positiveInt(env, "ORDER_PII_RETENTION_DAYS", 180, errors, 90),
   };
 
+  const alertEmail = read(env, "ADMIN_ALERT_EMAIL") ?? null;
+  if (alertEmail && !/^[^\s@<>]+@[^\s@<>]+$/.test(alertEmail)) errors.push("ADMIN_ALERT_EMAIL 不是有效信箱");
+
   if (errors.length) throw new ConfigError(`環境設定錯誤，拒絕啟動：\n- ${errors.join("\n- ")}`);
   return {
     appEnv,
@@ -307,6 +320,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
     newebpay,
     orderLimits,
     retention,
+    alertEmail,
     warnings,
   };
 }
