@@ -10,6 +10,8 @@ export type AppEnv = "production" | "staging" | "development" | "test";
 export type ServiceMode = "production" | "sandbox";
 export type ServiceKind = "payment" | "logistics" | "invoice";
 
+export type PaymentProviderCode = "ecpay" | "newebpay";
+
 export type EcpayCredentials = {
   mode: ServiceMode;
   merchantId: string;
@@ -33,6 +35,9 @@ export type AppConfig = {
   webOrigins: string[];
   clientIpHeader: string | null;
   ecpay: Record<ServiceKind, ServiceConfig>;
+  /** 新訂單使用的金流；既有交易一律沿用原供應商 */
+  paymentProvider: PaymentProviderCode;
+  newebpay: ServiceConfig;
   warnings: string[];
 };
 
@@ -124,6 +129,25 @@ function resolveEcpay(env: Env, kind: ServiceKind, isProduction: boolean): Servi
   return { enabled: true, mode, merchantId, hashKey, hashIV, baseUrl: PRODUCTION_URL[kind] };
 }
 
+/**
+ * 藍新金流：目前只開放 sandbox。
+ * 取得正式商店資格、以官方文件完成沙箱驗收後，才可移除此限制。
+ */
+function resolveNewebpay(env: Env, isProduction: boolean): ServiceConfig {
+  const mode = read(env, "NEWEBPAY_MODE") ?? "disabled";
+  const off = (reason: string): ServiceConfig => ({ enabled: false, reason });
+  if (mode === "disabled") return off("NEWEBPAY_MODE=disabled");
+  if (mode !== "sandbox") return off("藍新正式環境尚未開放，僅支援 NEWEBPAY_MODE=sandbox");
+  if (isProduction) return off("正式環境不允許 NEWEBPAY_MODE=sandbox");
+  const merchantId = read(env, "NEWEBPAY_MERCHANT_ID");
+  const hashKey = read(env, "NEWEBPAY_HASH_KEY");
+  const hashIV = read(env, "NEWEBPAY_HASH_IV");
+  if (!merchantId || hashKey?.length !== 32 || hashIV?.length !== 16) {
+    return off("NEWEBPAY_MERCHANT_ID / NEWEBPAY_HASH_KEY（32 字元）/ NEWEBPAY_HASH_IV（16 字元）不完整");
+  }
+  return { enabled: true, mode, merchantId, hashKey, hashIV, baseUrl: "https://ccore.newebpay.com" };
+}
+
 function checkUrl(name: string, value: string | undefined, isProduction: boolean, errors: string[]): string {
   if (!value) {
     if (isProduction) errors.push(`${name} 未設定`);
@@ -173,6 +197,12 @@ export function loadConfig(env: Env = process.env): AppConfig {
     if (!service.enabled) warnings.push(`綠界 ${kind} 已停用：${service.reason}`);
   }
 
+  const paymentProvider = (read(env, "PAYMENT_PROVIDER") ?? "ecpay") as PaymentProviderCode;
+  if (!["ecpay", "newebpay"].includes(paymentProvider)) errors.push("PAYMENT_PROVIDER 只能是 ecpay / newebpay");
+  const newebpay = resolveNewebpay(env, isProduction);
+  // 預設金流不可用時不會自動改用另一家，線上付款直接停用
+  if (paymentProvider === "newebpay" && !newebpay.enabled) warnings.push(`線上付款已停用：${newebpay.reason}`);
+
   if (errors.length) throw new ConfigError(`環境設定錯誤，拒絕啟動：\n- ${errors.join("\n- ")}`);
   return {
     appEnv,
@@ -183,6 +213,8 @@ export function loadConfig(env: Env = process.env): AppConfig {
     webOrigins,
     clientIpHeader: read(env, "CLIENT_IP_HEADER")?.toLowerCase() ?? null,
     ecpay,
+    paymentProvider,
+    newebpay,
     warnings,
   };
 }

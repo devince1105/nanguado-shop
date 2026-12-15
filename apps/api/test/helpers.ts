@@ -1,6 +1,7 @@
 import { Test } from "@nestjs/testing";
 import type { NestExpressApplication } from "@nestjs/platform-express";
-import { closeDb, getDb, users, type User } from "@repo/db";
+import { closeDb, getDb, products, users, type User } from "@repo/db";
+import { EcpayService } from "@repo/ecpay";
 import * as bcrypt from "bcryptjs";
 import { randomInt, randomUUID } from "crypto";
 import request from "supertest";
@@ -51,3 +52,38 @@ export async function tokenFor(t: TestApp, user: User) {
   return t.app.get(SessionService).create(user);
 }
 export const codeFrom = (mail?: Mail) => mail?.html.match(/>(\d{6})</)?.[1];
+
+export async function createProduct(over: Partial<typeof products.$inferInsert> = {}) {
+  const [p] = await getDb()
+    .insert(products)
+    .values({ name: "測試商品", slug: `p-${randomUUID()}`, price: 1000, stock: 10, ...over })
+    .returning();
+  return p;
+}
+export const recipient = {
+  recipientName: "王小明",
+  recipientPhone: "0912345678",
+  recipientEmail: "buyer@example.com",
+  recipientAddress: "台北市測試路 1 號",
+};
+export const store = { shippingType: "cvs", cvsStoreId: "131386", cvsStoreName: "測試門市", cvsStoreAddress: "台北市門市路 2 號", cvsSubType: "UNIMARTC2C" };
+
+/** 以公開測試商店金鑰產生綠界格式的通知 */
+const ecpayKeys = { payment: ["5294y06JbISpM5x9", "v77hoKGq4kWxNNIS", "sha256"], logistics: ["XBERn1YOvpM9nfZc", "h1ONHk4P4yqbl5LK", "md5"] } as const;
+export function signEcpay(kind: keyof typeof ecpayKeys, params: Record<string, string>) {
+  const [hashKey, hashIV, algo] = ecpayKeys[kind];
+  return { ...params, CheckMacValue: new EcpayService({ hashKey, hashIV }).generateCheckMacValue(params, algo) };
+}
+export const paidCallback = (no: string, amount: number, over: Record<string, string> = {}) =>
+  signEcpay("payment", {
+    MerchantID: "2000132",
+    MerchantTradeNo: no,
+    RtnCode: "1",
+    RtnMsg: "交易成功",
+    TradeNo: `T${randomInt(1e9)}${randomInt(1e9)}`.slice(0, 20),
+    TradeAmt: String(amount),
+    PaymentDate: "2026/12/15 10:00:00",
+    PaymentType: "Credit_CreditCard",
+    SimulatePaid: "0",
+    ...over,
+  });

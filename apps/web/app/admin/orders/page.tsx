@@ -6,6 +6,7 @@ import { useToastStore } from "@/lib/store/toast";
 import { formatPrice, API_URL } from "@/lib/api";
 import { getAdminOrders, updateOrderStatus } from "@/lib/admin-api";
 import type { Order } from "@/lib/types";
+import { OrderPayments } from "@/components/admin/OrderPayments";
 
 const STATUS_LABELS: Record<string, { text: string; className: string }> = {
   pending: { text: "待付款", className: "bg-amber-50 text-amber-700 border-amber-100" },
@@ -177,6 +178,9 @@ export default function AdminOrdersPage() {
                         >
                           {statusInfo.text}
                         </span>
+                        {order.reviewReason && (
+                          <p className="mt-1 text-xs font-bold text-red-600">⚠️ 待處理</p>
+                        )}
                       </td>
                       <td
                         className="px-4 py-3 text-right"
@@ -215,6 +219,7 @@ export default function AdminOrdersPage() {
                     {isExpanded && (
                       <tr className="bg-neutral-50/40">
                         <td colSpan={7} className="px-6 py-4">
+                          <OrderPayments order={order} token={token} onChanged={fetchOrders} />
                           <div className="grid gap-6 sm:grid-cols-3">
                             <div>
                               <h4 className="text-xs font-bold uppercase tracking-wider text-neutral-400">

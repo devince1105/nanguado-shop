@@ -360,3 +360,43 @@ export function changeAdminPassword(token: string, body: any) {
     return res.json();
   });
 }
+
+// ---------- 付款、退款與後續作業 ----------
+
+export type OrderPaymentDetail = {
+  attempts: {
+    id: string;
+    provider: string;
+    mode: string | null;
+    merchantTradeNo: string;
+    providerTradeNo: string | null;
+    amount: number | null;
+    refundedAmount: number;
+    status: "created" | "failed" | "paid" | "exception";
+  }[];
+  refunds: {
+    id: string;
+    amount: number;
+    status: "processing" | "succeeded" | "failed" | "unknown" | "manual_required";
+    reason: string | null;
+  }[];
+  jobs: { id: string; type: string; status: string; attempts: number; lastError: string | null }[];
+};
+
+export const getOrderPayments = (token: string, orderId: string) =>
+  adminFetch<OrderPaymentDetail>(`/orders/${orderId}/payments`, token);
+
+const post = <T>(path: string, token: string, body: object = {}) =>
+  adminFetch<T>(path, token, { method: "POST", body: JSON.stringify(body) });
+
+export const reconcilePayment = (token: string, attemptId: string) =>
+  post<{ outcome: string }>(`/payments/${attemptId}/reconcile`, token);
+export const requestRefund = (
+  token: string,
+  orderId: string,
+  body: { attemptId: string; amount: number; reason?: string; idempotencyKey: string },
+) => post<OrderPaymentDetail["refunds"][number]>(`/orders/${orderId}/refunds`, token, body);
+export const resolveRefund = (token: string, refundId: string, succeeded: boolean) =>
+  post(`/refunds/${refundId}/resolve`, token, { succeeded });
+export const resolveReview = (token: string, orderId: string) => post(`/orders/${orderId}/review/resolve`, token);
+export const retryJob = (token: string, jobId: string) => post(`/jobs/${jobId}/retry`, token);

@@ -6,7 +6,7 @@ import React, { useEffect, useState } from "react";
 import { useAuthStore } from "@/lib/store/auth";
 import { API_URL, formatPrice } from "@/lib/api";
 import { useToastStore } from "@/lib/store/toast";
-import type { EcpayPayment, Order } from "@/lib/types";
+import type { PaymentForm, Order } from "@/lib/types";
 
 const STATUS_LABELS: Record<string, { text: string; className: string }> = {
   pending: { text: "待付款", className: "bg-amber-50 text-amber-700 border-amber-100" },
@@ -57,7 +57,7 @@ export default function MemberOrdersPage() {
     setExpandedOrderId(expandedOrderId === orderId ? null : orderId);
   };
 
-  const submitEcpayForm = (payment: EcpayPayment) => {
+  const submitPaymentForm = (payment: PaymentForm) => {
     const form = document.createElement("form");
     form.method = "POST";
     form.action = payment.action;
@@ -90,7 +90,7 @@ export default function MemberOrdersPage() {
       }
       const data = await res.json();
       if (data.success && data.payment) {
-        submitEcpayForm(data.payment);
+        submitPaymentForm(data.payment);
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : "重新付款失敗", "error");
@@ -216,7 +216,7 @@ export default function MemberOrdersPage() {
                     </span>
 
                     {/* 未付款且有支付表單時顯示付款按鈕 */}
-                    {order.status === "pending" && order.payment && (
+                    {order.canRepay && (
                       <button
                         onClick={(e) => {
                           e.stopPropagation();

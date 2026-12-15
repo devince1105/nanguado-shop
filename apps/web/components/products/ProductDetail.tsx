@@ -318,7 +318,7 @@ export function ProductDetail({ product }: { product: Product }) {
 
         <ul className="mt-8 space-y-1.5 border-t border-neutral-100 pt-5 text-sm text-neutral-400">
           <li>・滿 NT$1,000 免運費（未滿收 NT$60）</li>
-          <li>・綠界科技安全付款</li>
+          <li>・合作金流商安全付款</li>
           <li>・7 天鑑賞期</li>
         </ul>
       </div>

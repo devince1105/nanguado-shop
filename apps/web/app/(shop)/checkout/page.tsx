@@ -9,7 +9,7 @@ import { getSessionId } from "@/lib/session";
 import { useCartStore } from "@/lib/store/cart";
 import { useToastStore } from "@/lib/store/toast";
 import { useAuthStore } from "@/lib/store/auth";
-import { calcShippingFee, type EcpayPayment, type Order } from "@/lib/types";
+import { calcShippingFee, type PaymentForm, type Order } from "@/lib/types";
 
 // 台灣公司統一編號 Checksum 校驗
 function validateTaxId(taxId: string): boolean {
@@ -48,7 +48,7 @@ type FormFields = {
 };
 
 /** 將綠界付款表單以隱藏 form POST 到綠界收銀台 */
-function submitEcpayForm(payment: EcpayPayment) {
+function submitPaymentForm(payment: PaymentForm) {
   const form = document.createElement("form");
   form.method = "POST";
   form.action = payment.action;
@@ -94,6 +94,15 @@ export default function CheckoutPage() {
     paymentMethod: "credit_card",
   });
   const [submitting, setSubmitting] = useState(false);
+  const [options, setOptions] = useState({ onlinePayment: true, storePickup: true });
+
+  // 取得目前可用的付款 / 配送方式；失敗時維持預設，由後端下單時把關
+  useEffect(() => {
+    fetch(`${API_URL}/api/v1/payments/options`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => body && setOptions(body))
+      .catch(() => undefined);
+  }, []);
   const redirectingRef = useRef(false);
 
   // 登入時自動帶入收件人資訊
@@ -134,7 +143,7 @@ export default function CheckoutPage() {
   }, [showToast]);
 
   // 彈出綠界電子地圖視窗
-  function openEcpayMap(subType: string) {
+  async function openEcpayMap(subType: string) {
     const width = 1024;
     const height = 600;
     const left = window.screenX + (window.outerWidth - width) / 2;
@@ -146,21 +155,25 @@ export default function CheckoutPage() {
       return;
     }
 
+    // 表單由後端依環境產生，前端不寫死商店代號與端點
+    let mapForm: PaymentForm;
+    try {
+      const cod = fields.paymentMethod === "cvs_cod" ? "1" : "0";
+      const res = await fetch(`${API_URL}/api/v1/ecpay/store-map-form?subType=${encodeURIComponent(subType)}&cod=${cod}`);
+      const body = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(body?.message ?? "無法開啟門市地圖");
+      mapForm = body;
+    } catch (err) {
+      popup.close();
+      showToast(err instanceof Error ? err.message : "無法開啟門市地圖", "error");
+      return;
+    }
+
     const form = document.createElement("form");
     form.method = "POST";
-    form.action = "https://logistics-stage.ecpay.com.tw/Express/map";
+    form.action = mapForm.action;
     form.target = "ecpayMap";
-
-    const params = {
-      MerchantID: "2000933",
-      LogisticsType: "CVS",
-      LogisticsSubType: subType,
-      IsCollection: fields.paymentMethod === "cvs_cod" ? "Y" : "N",
-      ServerReplyURL: `${API_URL}/api/v1/ecpay/logistics-map-callback`,
-      ExtraData: "",
-    };
-
-    for (const [key, value] of Object.entries(params)) {
+    for (const [key, value] of Object.entries(mapForm.params)) {
       const input = document.createElement("input");
       input.type = "hidden";
       input.name = key;
@@ -278,8 +291,8 @@ export default function CheckoutPage() {
       }
       redirectingRef.current = true;
       clearCart();
-      showToast("訂單建立成功，正在前往綠界付款頁…");
-      submitEcpayForm(order.payment);
+      showToast("訂單建立成功，正在前往付款頁…");
+      submitPaymentForm(order.payment);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "結帳失敗", "error");
       setSubmitting(false);
@@ -458,6 +471,7 @@ export default function CheckoutPage() {
                 type="radio"
                 name="shippingType"
                 checked={fields.shippingType === "cvs"}
+                disabled={!options.storePickup}
                 onChange={() => setFields((prev) => ({
                   ...prev,
                   shippingType: "cvs",
@@ -470,7 +484,7 @@ export default function CheckoutPage() {
               />
               <div>
                 <p className="text-sm font-bold text-neutral-900">超商取貨</p>
-                <p className="text-xs text-neutral-500">7-11 / 全家 / 萊爾富門市</p>
+                <p className="text-xs text-neutral-500">{options.storePickup ? "7-11 / 全家 / 萊爾富門市" : "目前暫停服務"}</p>
               </div>
             </label>
           </div>
@@ -482,13 +496,14 @@ export default function CheckoutPage() {
                 type="radio"
                 name="paymentMethod"
                 checked={fields.paymentMethod === "credit_card"}
+                disabled={!options.onlinePayment}
                 onChange={() => setFields((prev) => ({ ...prev, paymentMethod: "credit_card" }))}
                 className="accent-pumpkin-600 h-4 w-4"
               />
               <div>
                 <p className="text-sm font-bold text-neutral-900">信用卡</p>
                 <p className="text-xs text-neutral-500">
-                  由綠界科技（ECPay）提供安全加密付款
+                  {options.onlinePayment ? "由合作金流商的安全頁面付款，本站不接觸卡號" : "目前暫停服務"}
                 </p>
               </div>
             </label>

@@ -2,15 +2,14 @@ import { BadRequestException, Inject, Injectable, ServiceUnavailableException } 
 import { APP_CONFIG, type AppConfig } from "../config/app-config";
 import { EcpayService } from "@repo/ecpay";
 import type { Order, OrderItem } from "@repo/db";
+import { formatTradeDate } from "./trade-date";
 
-/** 綠界日期格式：yyyy/MM/dd HH:mm:ss（台北時間） */
-function formatTradeDate(date: Date): string {
-  const taipei = new Date(
-    date.toLocaleString("en-US", { timeZone: "Asia/Taipei" }),
-  );
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${taipei.getFullYear()}/${pad(taipei.getMonth() + 1)}/${pad(taipei.getDate())} ${pad(taipei.getHours())}:${pad(taipei.getMinutes())}:${pad(taipei.getSeconds())}`;
-}
+export const CVS_SUB_TYPES = ["UNIMARTC2C", "FAMIC2C", "HILIFEC2C"];
+export type LogisticsOrder = { logisticsId: string; logisticsNo: string; logisticsValidationNo: string };
+
+/** 綠界明確拒絕建單（確定沒有建立），可安全取消訂單；其他錯誤一律視為結果不明 */
+export class LogisticsRejectedError extends BadRequestException {}
+
 
 @Injectable()
 export class EcpayLogisticsService {
@@ -45,7 +44,7 @@ export class EcpayLogisticsService {
     order: Order,
     items: OrderItem[],
     isCollection: "Y" | "N",
-  ): Promise<{ logisticsId: string; logisticsNo: string; logisticsValidationNo: string }> {
+  ): Promise<LogisticsOrder> {
     const { merchantId, baseUrl, ecpay } = this.service;
     const action = `${baseUrl}/Express/Create`;
     const apiBase = this.config.apiBaseUrl;
@@ -91,6 +90,7 @@ export class EcpayLogisticsService {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams(params).toString(),
+      signal: AbortSignal.timeout(15_000),
     });
 
     if (!response.ok) {
@@ -102,8 +102,8 @@ export class EcpayLogisticsService {
     const parts = text.split("|");
     const status = parts[0];
     if (status !== "1") {
-      const errorMsg = parts[1] || "未知物流建單錯誤";
-      throw new BadRequestException(`綠界物流建單失敗：${errorMsg}`);
+      if (status !== "0") throw new Error("綠界物流回應格式不符");
+      throw new LogisticsRejectedError(`超商物流建單失敗：${(parts[1] || "未知錯誤").slice(0, 100)}`);
     }
 
     // 成功回傳格式：1|AllPayLogisticsID=234567&CVSPaymentNo=F12345678901&CVSValidationNo=ABCDE...
@@ -119,6 +119,33 @@ export class EcpayLogisticsService {
     }
 
     return { logisticsId, logisticsNo, logisticsValidationNo };
+  }
+
+  /**
+   * 以訂單編號查詢是否已建單（QueryLogisticsTradeInfo V5，developers.ecpay.com.tw/?p=7418）。
+   * 查無資料回傳 null；回應無法驗證時丟錯，避免誤判後重複建單。
+   */
+  async findByOrder(order: Pick<Order, "merchantTradeNo">): Promise<LogisticsOrder | null> {
+    const { merchantId, baseUrl, ecpay } = this.service;
+    const params: Record<string, string> = {
+      MerchantID: merchantId,
+      MerchantTradeNo: order.merchantTradeNo,
+      TimeStamp: String(Math.floor(Date.now() / 1000)),
+    };
+    params.CheckMacValue = ecpay.generateCheckMacValue(params, "md5");
+    const res = await fetch(`${baseUrl}/Helper/QueryLogisticsTradeInfo/V5`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams(params).toString(),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) throw new Error(`綠界物流查詢 HTTP ${res.status}`);
+    const body = await res.text();
+    if (body.startsWith("0|")) return null;
+    const p = Object.fromEntries(new URLSearchParams(body.replace(/^1\|/, "")));
+    if (!ecpay.verifyCheckMacValue(p, "md5")) throw new Error("綠界物流查詢回應驗簽失敗");
+    if (!p.AllPayLogisticsID) return null;
+    return { logisticsId: p.AllPayLogisticsID, logisticsNo: p.CVSPaymentNo ?? "", logisticsValidationNo: p.CVSValidationNo ?? "" };
   }
 
   /** 驗證綠界物流 Webhook 的 CheckMacValue（使用 MD5 簽章） */

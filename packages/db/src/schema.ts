@@ -150,6 +150,9 @@ export const orders = pgTable("orders", {
   logisticsValidationNo: varchar("logistics_validation_no", { length: 50 }),
   logisticsStatus: varchar("logistics_status", { length: 50 }),
   paidAt: timestamp("paid_at"),
+  /** 需要人工處理的原因；null 表示正常 */
+  reviewReason: varchar("review_reason", { length: 40 }),
+  reviewAt: timestamp("review_at", { withTimezone: true }),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
@@ -166,8 +169,86 @@ export const paymentAttempts = pgTable("payment_attempts", {
   merchantTradeNo: varchar("merchant_trade_no", { length: 20 })
     .notNull()
     .unique(),
+  /** 實際使用的供應商：ecpay / newebpay / cod；後續查詢、退款、通知都以此為準 */
+  provider: varchar("provider", { length: 20 }).notNull().default("ecpay"),
+  /** production / sandbox；舊資料為 null */
+  mode: varchar("mode", { length: 12 }),
+  merchantId: varchar("merchant_id", { length: 20 }),
+  amount: integer("amount"),
+  currency: varchar("currency", { length: 3 }).notNull().default("TWD"),
+  status: varchar("status", { length: 20 })
+    .$type<"created" | "failed" | "paid" | "exception">()
+    .notNull()
+    .default("created"),
+  providerTradeNo: varchar("provider_trade_no", { length: 64 }),
+  paymentType: varchar("payment_type", { length: 50 }),
+  paidAt: timestamp("paid_at", { withTimezone: true }),
+  refundedAmount: integer("refunded_amount").notNull().default(0),
+  checkCount: integer("check_count").notNull().default(0),
+  lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
+
+// ---------- 付款事件（稽核用，不含個資）----------
+export const paymentEvents = pgTable("payment_events", {
+  id: varchar("id", { length: 36 })
+    .primaryKey()
+    .$defaultFn(() => randomUUID()),
+  provider: varchar("provider", { length: 20 }).notNull(),
+  attemptId: varchar("attempt_id", { length: 36 }).references(() => paymentAttempts.id, { onDelete: "set null" }),
+  source: varchar("source", { length: 20 }).notNull(),
+  outcome: varchar("outcome", { length: 40 }).notNull(),
+  summary: jsonb("summary").$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// ---------- 退款 ----------
+export type RefundStatus = "processing" | "succeeded" | "failed" | "unknown" | "manual_required";
+export const refunds = pgTable("refunds", {
+  id: varchar("id", { length: 36 })
+    .primaryKey()
+    .$defaultFn(() => randomUUID()),
+  orderId: varchar("order_id", { length: 36 })
+    .notNull()
+    .references(() => orders.id),
+  attemptId: varchar("attempt_id", { length: 36 })
+    .notNull()
+    .references(() => paymentAttempts.id),
+  provider: varchar("provider", { length: 20 }).notNull(),
+  amount: integer("amount").notNull(),
+  status: varchar("status", { length: 20 }).$type<RefundStatus>().notNull(),
+  reason: varchar("reason", { length: 200 }),
+  idempotencyKey: varchar("idempotency_key", { length: 64 }).notNull().unique(),
+  providerRef: varchar("provider_ref", { length: 64 }),
+  requestedBy: varchar("requested_by", { length: 36 }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// ---------- 付款後的外部作業（可安全重試）----------
+export type OrderJobType = "invoice" | "logistics" | "paid_email";
+export const orderJobs = pgTable(
+  "order_jobs",
+  {
+    id: varchar("id", { length: 36 })
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    orderId: varchar("order_id", { length: 36 })
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    type: varchar("type", { length: 20 }).$type<OrderJobType>().notNull(),
+    status: varchar("status", { length: 20 })
+      .$type<"pending" | "running" | "done" | "failed">()
+      .notNull()
+      .default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    nextRunAt: timestamp("next_run_at", { withTimezone: true }).notNull().defaultNow(),
+    lockedAt: timestamp("locked_at", { withTimezone: true }),
+    lastError: varchar("last_error", { length: 300 }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("order_jobs_order_id_type_key").on(t.orderId, t.type)],
+);
 
 export const orderItems = pgTable("order_items", {
   id: varchar("id", { length: 36 })
@@ -184,6 +265,8 @@ export const orderItems = pgTable("order_items", {
   productImage: text("product_image"),
   unitPrice: integer("unit_price").notNull(),
   quantity: integer("quantity").notNull(),
+  /** 實際已扣減的庫存數量（回補以此為準） */
+  stockDeducted: integer("stock_deducted").notNull().default(0),
   selectedVariant: jsonb("selected_variant").$type<SelectedVariant>(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
@@ -407,3 +490,5 @@ export type Banner = typeof banners.$inferSelect;
 export type NewBanner = typeof banners.$inferInsert;
 export type PaymentAttempt = typeof paymentAttempts.$inferSelect;
 export type NewPaymentAttempt = typeof paymentAttempts.$inferInsert;
+export type Refund = typeof refunds.$inferSelect;
+export type OrderJob = typeof orderJobs.$inferSelect;
