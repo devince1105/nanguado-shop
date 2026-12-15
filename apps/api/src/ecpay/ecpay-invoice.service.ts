@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { APP_CONFIG, type AppConfig } from "../config/app-config";
 import { EcpayService } from "@repo/ecpay";
+import { customerFor } from "./sandbox-data";
 import type { Order, OrderItem } from "@repo/db";
 
 export interface EcpaysInvoiceResult {
@@ -9,6 +10,7 @@ export interface EcpaysInvoiceResult {
   invoiceDate?: string;
   rtnCode: number;
   message: string;
+  voided?: boolean;
 }
 
 @Injectable()
@@ -28,6 +30,7 @@ export class EcpayInvoiceService {
     const cfg = this.config.ecpay.invoice;
     if (!cfg.enabled) return { success: false, rtnCode: 0, message: "電子發票未啟用" };
     const { merchantId } = cfg;
+    const customer = customerFor(cfg.mode, order);
 
     // 格式化品項明細 (新版 JSON 規格：Items 為物件陣列)
     const invoiceItems: any[] = [];
@@ -62,10 +65,10 @@ export class EcpayInvoiceService {
     const dataPayload: Record<string, any> = {
       MerchantID: merchantId,
       RelateNumber: order.merchantTradeNo,
-      CustomerName: order.recipientName,
-      CustomerAddr: order.recipientAddress,
-      CustomerPhone: order.recipientPhone,
-      CustomerEmail: order.recipientEmail,
+      CustomerName: customer.recipientName,
+      CustomerAddr: customer.recipientAddress,
+      CustomerPhone: customer.recipientPhone,
+      CustomerEmail: customer.recipientEmail,
       ClearanceMark: "0",
       TaxType: "1",
       SalesAmount: order.totalAmount,
@@ -77,7 +80,7 @@ export class EcpayInvoiceService {
     // 依發票開立選項設定對應屬性
     if (order.invoiceType === "company") {
       dataPayload.CustomerIdentifier = order.companyTaxId || "";
-      dataPayload.CustomerName = order.companyTitle || order.recipientName;
+      dataPayload.CustomerName = order.companyTitle || customer.recipientName;
       dataPayload.Print = "1"; // 統編發票必須列印
       dataPayload.Donation = "0";
     } else if (order.invoiceType === "donate") {
@@ -89,10 +92,10 @@ export class EcpayInvoiceService {
       dataPayload.Donation = "0";
       if (order.carrierType === "mobile") {
         dataPayload.CarrierType = "3"; // 手機條碼 (修正為 3)
-        dataPayload.CarrierNum = order.carrierNum || "";
+        dataPayload.CarrierNum = customer.carrierNum || "";
       } else if (order.carrierType === "natural") {
         dataPayload.CarrierType = "2"; // 自然人憑證 (修正為 2)
-        dataPayload.CarrierNum = order.carrierNum || "";
+        dataPayload.CarrierNum = customer.carrierNum || "";
       } else {
         // carrier 但未指定子類型 → 退回綠界載具（不印、寄 email）
         dataPayload.CarrierType = "1";
@@ -121,7 +124,7 @@ export class EcpayInvoiceService {
     if (!result.data) throw new Error("發票查詢結果不明");
     const number = result.data.IIS_Number;
     if (result.rtnCode !== 1 || !number) return null;
-    return { success: true, invoiceNo: String(number), invoiceDate: String(result.data.IIS_Create_Date ?? ""), rtnCode: 1, message: "" };
+    return { success: true, invoiceNo: String(number), invoiceDate: String(result.data.IIS_Create_Date ?? ""), rtnCode: 1, message: "", voided: String(result.data.IIS_Invalid_Status) === "1" };
   }
 
   /**

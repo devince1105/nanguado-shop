@@ -1,6 +1,7 @@
 import { ValidationPipe } from "@nestjs/common";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import helmet from "helmet";
+import { requestIdMiddleware } from "./common/app-logger";
 import { APP_CONFIG, type AppConfig } from "./config/app-config";
 
 /** 正式啟動與整合測試共用同一份設定，確保測到的就是上線的行為 */
@@ -19,6 +20,7 @@ export function configureApp(app: NestExpressApplication): AppConfig {
       crossOriginOpenerPolicy: { policy: "unsafe-none" },
     }),
   );
+  app.use(requestIdMiddleware);
   // 只信任最外層 1 層代理附加的 X-Forwarded-For
   app.set("trust proxy", 1);
   app.useBodyParser("json", { limit: "256kb" });
@@ -29,6 +31,7 @@ export function configureApp(app: NestExpressApplication): AppConfig {
     origin: config.webOrigins,
     // 以 Authorization 標頭認證，不使用 cookie
     credentials: false,
+    exposedHeaders: ["X-Request-Id"],
   });
   return config;
 }

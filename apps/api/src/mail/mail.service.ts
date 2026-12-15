@@ -35,16 +35,15 @@ export class MailService {
           }),
         });
         if (!res.ok) {
-          const body = await res.text().catch(() => "");
-          this.logger.error(`[Mail] Resend API 失敗 ${res.status}: ${body}`);
+          // 回應內容可能包含收件人，只記錄狀態與錯誤代碼
+          const body = (await res.json().catch(() => null)) as { name?: string } | null;
+          this.logger.error(`[Mail] Resend API 失敗 ${res.status} ${body?.name ?? ""}`);
           return { sent: false };
         }
-        this.logger.log(
-          `[Mail] 已寄送「${opts.subject}」至 ${opts.to}（Resend API）`,
-        );
+        this.logger.log(`[Mail] 已寄送「${opts.subject}」（Resend API）`);
         return { sent: true };
       } catch (err) {
-        this.logger.error(`[Mail] Resend API 例外`, err as Error);
+        this.logger.error(`[Mail] Resend API 例外：${(err as Error).name}`);
         return { sent: false };
       }
     }
@@ -73,15 +72,15 @@ export class MailService {
           subject: opts.subject,
           html: opts.html,
         });
-        this.logger.log(`[Mail] 已寄送「${opts.subject}」至 ${opts.to}（SMTP）`);
+        this.logger.log(`[Mail] 已寄送「${opts.subject}」（SMTP）`);
         return { sent: true };
       } catch (err) {
-        this.logger.error(`[Mail] SMTP 寄送失敗 ${opts.to}:`, err as Error);
+        this.logger.error(`[Mail] SMTP 寄送失敗：${(err as { code?: string }).code ?? (err as Error).name}`);
         return { sent: false };
       }
     }
 
-    this.logger.log(`[Mail Mock] 收件人 ${opts.to}｜主旨 ${opts.subject}`);
+    this.logger.log(`[Mail] 未設定寄信服務，略過「${opts.subject}」`);
     return { sent: false };
   }
 }
