@@ -15,6 +15,7 @@
 | SEC-6 | log 統一遮罩與請求編號；沙箱不送真實個資；隱私權政策與實際處理一致（[盤點](data-processing.md)） | 無 |
 | SEC-7 | 更新有弱點的套件、套件發布滿 7 天才安裝、CI 阻擋弱點、容器非 root（[說明](supply-chain.md)） | 無 |
 | SEC-8 | 管理員兩步驟驗證、敏感操作重新驗證、操作紀錄、復原流程（[說明](admin-security.md)） | `0003` |
+| SEC-9 | 端對端測試、[上線驗收表](launch-gate.md)；缺少寄件人資料時停用超商取貨 | 無 |
 
 ## 資料庫遷移流程
 `drizzle-kit push` 已停用，改用 `packages/db/migrations/*.sql`：
@@ -22,5 +23,9 @@
 2. 先在 Neon 建立還原點（branch），再於該 branch 試跑。
 3. 對正式庫執行時必須帶 `CONFIRM_DB_HOST=<主機名稱>`。
 4. 先遷移、再部署 API。遷移皆為向後相容的新增，舊版 API 仍可運作。
+5. 新版 API 上線後執行 `pnpm --filter @repo/db reconcile`，補齊轉換期間由舊版處理的訂單；可重複執行。
 
-回滾：在 Render 重新部署前一版；新增的欄位與資料表可保留。
+每個檔案套用時會記錄 checksum。已套用的檔案被修改、遺失，或插入順序較早的檔案時，指令會停止。
+失敗的檔案會整個回滾，修正後重跑即可；已套用的檔案一律以新的 migration 修正，不回頭改。
+
+回滾：在 Render 重新部署前一版；新增的欄位與資料表可保留。再次升級後重跑 `reconcile`。

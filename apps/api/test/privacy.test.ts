@@ -89,8 +89,6 @@ describe("外部服務", () => {
     return new Service({ ...base, ecpay: { ...base.ecpay, [kind]: cfg } });
   };
   const send = async (mode: "sandbox" | "production") => {
-    vi.stubEnv("LOGISTICS_SENDER_NAME", "寄件人");
-    vi.stubEnv("LOGISTICS_SENDER_PHONE", "0911111111");
     const fetched = vi.fn().mockImplementation(async () => new Response("0|x"));
     vi.stubGlobal("fetch", fetched);
     const invoices = serviceWith(EcpayInvoiceService, "invoice", mode);

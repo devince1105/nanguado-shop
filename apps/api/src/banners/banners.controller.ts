@@ -9,6 +9,7 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
+import { StorefrontRead } from "../auth/ip-throttler.guard";
 import { AdminGuard } from "../auth/admin.guard";
 import { BannersService } from "./banners.service";
 import { BannerDto } from "./dto/banner.dto";
@@ -19,6 +20,7 @@ export class BannersController {
   constructor(private readonly bannersService: BannersService) {}
 
   /** 公開：前台首頁輪播 */
+  @StorefrontRead()
   @Get()
   list() {
     return this.bannersService.listActive();

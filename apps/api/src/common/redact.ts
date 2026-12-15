@@ -1,6 +1,6 @@
 import { inspect } from "util";
 
-const SENSITIVE_KEY = /pass|token|secret|credential|hash_?(key|iv)|api_?key|authorization|cookie|^code$|otp|e?mail|phone|addr|recipient|receiver|sender|carrier|^name$/i;
+const SENSITIVE_KEY = /pass|token|secret|credential|hash_?(key|iv)|api_?key|ssr|authorization|cookie|^code$|otp|e?mail|phone|addr|recipient|receiver|sender|carrier|^name$/i;
 
 const PATTERNS: [RegExp, string][] = [
   // SQL 錯誤會附上完整參數（可能含姓名、地址、密碼雜湊）

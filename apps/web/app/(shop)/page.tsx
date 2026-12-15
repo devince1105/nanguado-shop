@@ -7,7 +7,10 @@ import { HeroCarousel } from "@/components/home/HeroCarousel";
 import { getCategoryIcon, PRESET_BG_COLORS } from "@/lib/icons";
 
 async function FeaturedProducts() {
-  const data = await getProducts({ limit: 8 });
+  const data = await getProducts({ limit: 8 }).catch(() => null);
+  if (!data) {
+    return <p className="text-sm text-neutral-500">商品暫時無法載入，請稍後再試。</p>;
+  }
   return (
     <div className="grid grid-cols-2 gap-x-6 gap-y-8 md:grid-cols-4">
       {data.items.map((product) => (
@@ -18,7 +21,7 @@ async function FeaturedProducts() {
 }
 
 async function CategoryCards() {
-  const categories = await getCategories();
+  const categories = await getCategories().catch(() => []);
   return (
     <div className="grid grid-cols-3 gap-1 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8">
       {categories.map((category) => {

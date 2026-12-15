@@ -1,6 +1,7 @@
 packages:
   - "apps/*"
   - "packages/*"
+  - "e2e"
 
 # 只安裝發布滿 7 天的版本，降低套件遭植入惡意程式時的風險。
 # 需緊急套用安全修補時，以 minimumReleaseAgeExclude 指定「套件@版本」。

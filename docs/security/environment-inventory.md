@@ -12,7 +12,7 @@ API 啟動時會驗證設定；訊息只含變數名稱，不含值。
 | Google 登入 | Render + Vercel | `GOOGLE_CLIENT_ID`、`NEXT_PUBLIC_GOOGLE_CLIENT_ID` | 停用 Google 登入 |
 | 寄信 | Render | `RESEND_API_KEY` 或 `SMTP_*` | 不寄信 |
 | 圖片 | Render | `R2_*` | 無法上傳 |
-| 前台 | Vercel | `NEXT_PUBLIC_API_URL`；**不可放任何後端機密** | — |
+| 前台 | Vercel | `NEXT_PUBLIC_API_URL`、`SSR_API_KEY`（與 Render 相同）；**不可放其他後端機密** | — |
 
 `ECPAY_ACTION_URL`、`ECPAY_LOGISTICS_ACTION_URL` 已不使用：端點由模式決定，避免正式與測試混用。
 
@@ -21,3 +21,13 @@ API 啟動時會驗證設定；訊息只含變數名稱，不含值。
 ## 客戶端 IP
 頻率限制需要真實 IP。預設採用最外層代理提供的位址。部署後以管理員開啟 `GET /api/v1/admin/environment`，確認 `clientIp` 是自己的公開 IP；
 若顯示代理的 IP，設定 `CLIENT_IP_HEADER`（例如 `cf-connecting-ip`）。只能使用會被代理覆寫、外部無法自行指定的標頭。
+
+前台伺服器代所有訪客讀取商品，來源 IP 很少。**設定 `CLIENT_IP_HEADER` 前，先在 Render 與 Vercel 設定相同的 `SSR_API_KEY`**，
+否則流量高時商品頁會因限流而無法載入。此金鑰只提高商品、分類、內容頁、橫幅與商店設定的讀取額度，不具其他權限。
+
+`SSR_API_KEY` 輪替（不中斷服務）：
+1. Render 設為 `新金鑰,舊金鑰` 並重新部署。
+2. 前台（Vercel 或 Workers）改為 `新金鑰` 並重新部署。
+3. Render 只留 `新金鑰`。
+
+撤銷：從 Render 移除後立即失效，前台回到一般額度。此金鑰不可與 `JWT_SECRET` 相同。

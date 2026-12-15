@@ -1,4 +1,5 @@
-import { getCategories, getProducts } from "@/lib/api";
+import { notFound } from "next/navigation";
+import { getCategories, getProducts, isNotFound } from "@/lib/api";
 import { Breadcrumbs, type Crumb } from "./Breadcrumbs";
 import { CategorySidebar } from "./CategorySidebar";
 import { MobileCategoryBar } from "./MobileCategoryBar";
@@ -25,11 +26,15 @@ export async function ProductListing({
   const [categories, data] = await Promise.all([
     getCategories(),
     getProducts({ category: categorySlug, sort, page, limit: 12 }),
-  ]);
+  ]).catch((err) => {
+    if (isNotFound(err)) notFound();
+    throw err;
+  });
 
   const currentCategory = categorySlug
     ? categories.find((c) => c.slug === categorySlug)
     : undefined;
+  if (categorySlug && !currentCategory) notFound();
 
   const crumbs: Crumb[] = [
     { label: "首頁", href: "/" },
