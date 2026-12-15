@@ -1,5 +1,6 @@
-import type { Order, OrderItem, PaymentAttempt } from "@repo/db";
+import type { Order, OrderItem, PaymentAttempt, PaymentInstructions, PaymentSettlement } from "@repo/db";
 import type { PaymentProviderCode, ServiceMode } from "../config/app-config";
+import type { PaymentMethod } from "./payment-methods";
 
 /** 前端以隱藏表單 POST 到金流收銀台 */
 export type CheckoutForm = { provider: PaymentProviderCode; action: string; params: Record<string, string> };
@@ -10,12 +11,16 @@ export type TradeResult = {
   merchantTradeNo: string;
   amount: number;
   currency: "TWD";
-  state: "paid" | "pending" | "failed" | "not_found";
+  /** refunded：曾收款但已退回 */
+  state: "paid" | "pending" | "failed" | "not_found" | "refunded";
   /** 由金流後台觸發的模擬付款，沒有實際收款 */
   simulated: boolean;
   providerTradeNo?: string;
   paymentType?: string;
   paidAt?: Date;
+  /** 已取號：繳費帳號 / 代碼與期限 */
+  instructions?: PaymentInstructions;
+  settlement?: PaymentSettlement;
   code: string;
 };
 
@@ -23,8 +28,10 @@ export type TradeResult = {
 export class TradeUnknownError extends Error {}
 
 export type RefundOutcome = {
-  /** manual_required：需至金流商後台處理；unknown：結果不明，禁止自動重送 */
-  state: "succeeded" | "failed" | "unknown" | "manual_required";
+  /** submitted：已受理，待銀行完成；manual_required：需至金流商後台處理；unknown：結果不明，禁止自動重送 */
+  state: "submitted" | "succeeded" | "failed" | "unknown" | "manual_required";
+  /** 給管理員的說明；不含敏感資料 */
+  note?: string;
   providerRef?: string;
 };
 
@@ -33,6 +40,10 @@ export interface PaymentProvider {
   readonly enabled: boolean;
   readonly mode: ServiceMode | null;
   readonly merchantId: string | null;
+  /** 已啟用的付款方式；未啟用服務時為空 */
+  readonly methods: PaymentMethod[];
+  /** 付款頁的有效時間（毫秒）：逾時後仍查無交易即可確定不會再付款；null 表示無法確定 */
+  readonly checkoutLifetimeMs: number | null;
   buildCheckout(order: Order, items: OrderItem[], attempt: PaymentAttempt): CheckoutForm;
   /** 驗簽並解析通知；簽章不合格回傳 null */
   parseCallback(payload: Record<string, unknown>): TradeResult | null;

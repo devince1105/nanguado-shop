@@ -1,3 +1,5 @@
+import { isPaymentMethod, type PaymentMethod } from "../payments/payment-methods";
+
 /**
  * 環境設定的唯一入口。
  *
@@ -24,6 +26,10 @@ export type ServiceConfig =
   | ({ enabled: true } & EcpayCredentials)
   | { enabled: false; reason: string };
 
+export type NewebpayConfig =
+  | ({ enabled: true; methods: PaymentMethod[]; expireDays: number; refundApi: boolean } & EcpayCredentials)
+  | { enabled: false; reason: string };
+
 export type AppConfig = {
   appEnv: AppEnv;
   isProduction: boolean;
@@ -41,7 +47,7 @@ export type AppConfig = {
   logisticsSender: { name: string; phone: string };
   /** 新訂單使用的金流；既有交易一律沿用原供應商 */
   paymentProvider: PaymentProviderCode;
-  newebpay: ServiceConfig;
+  newebpay: NewebpayConfig;
   orderLimits: {
     perHour: number;
     /** 同一會員同時未付款的線上付款訂單 */
@@ -146,23 +152,48 @@ function resolveEcpay(env: Env, kind: ServiceKind, isProduction: boolean): Servi
   return { enabled: true, mode, merchantId, hashKey, hashIV, baseUrl: PRODUCTION_URL[kind] };
 }
 
+const NEWEBPAY_URL: Record<ServiceMode, string> = { sandbox: "https://ccore.newebpay.com", production: "https://core.newebpay.com" };
+/** 官方手冊範例與公開測試商店的金鑰 */
+const NEWEBPAY_SAMPLE_SECRETS = new Set(["Fs5cX1TGqYM2PpdbE14a9H83YQSQF5jn", "C6AcmfqJILwgnhIP"]);
+
 /**
- * 藍新金流：目前只開放 sandbox。
- * 取得正式商店資格、以官方文件完成沙箱驗收後，才可移除此限制。
+ * 藍新金流。預設停用；正式環境必須同時設定 MODE=production 與 PRODUCTION_ENABLED=true，
+ * 避免只改一個變數就開始向客人收款。任何條件不符一律停用，不會退回沙箱或其他金鑰。
  */
-function resolveNewebpay(env: Env, isProduction: boolean): ServiceConfig {
+function resolveNewebpay(env: Env, isProduction: boolean, errors: string[]): NewebpayConfig {
+  const off = (reason: string): NewebpayConfig => ({ enabled: false, reason });
+  const expireDays = positiveInt(env, "NEWEBPAY_EXPIRE_DAYS", 1, errors);
   const mode = read(env, "NEWEBPAY_MODE") ?? "disabled";
-  const off = (reason: string): ServiceConfig => ({ enabled: false, reason });
   if (mode === "disabled") return off("NEWEBPAY_MODE=disabled");
-  if (mode !== "sandbox") return off("藍新正式環境尚未開放，僅支援 NEWEBPAY_MODE=sandbox");
-  if (isProduction) return off("正式環境不允許 NEWEBPAY_MODE=sandbox");
+  if (mode !== "sandbox" && mode !== "production") return off("NEWEBPAY_MODE 設定無效");
+  if (isProduction && mode === "sandbox") return off("正式環境不允許 NEWEBPAY_MODE=sandbox");
+  if (!isProduction && mode === "production") return off("非正式環境不允許 NEWEBPAY_MODE=production");
+  if (mode === "production" && read(env, "NEWEBPAY_PRODUCTION_ENABLED") !== "true") return off("NEWEBPAY_PRODUCTION_ENABLED 未啟用");
+
   const merchantId = read(env, "NEWEBPAY_MERCHANT_ID");
   const hashKey = read(env, "NEWEBPAY_HASH_KEY");
   const hashIV = read(env, "NEWEBPAY_HASH_IV");
   if (!merchantId || hashKey?.length !== 32 || hashIV?.length !== 16) {
     return off("NEWEBPAY_MERCHANT_ID / NEWEBPAY_HASH_KEY（32 字元）/ NEWEBPAY_HASH_IV（16 字元）不完整");
   }
-  return { enabled: true, mode, merchantId, hashKey, hashIV, baseUrl: "https://ccore.newebpay.com" };
+  if (mode === "production" && (NEWEBPAY_SAMPLE_SECRETS.has(hashKey) || NEWEBPAY_SAMPLE_SECRETS.has(hashIV))) {
+    return off("NEWEBPAY 使用公開範例金鑰，正式環境不接受");
+  }
+  const methods = [...new Set((read(env, "NEWEBPAY_METHODS") ?? "credit").split(",").map((m) => m.trim()).filter(Boolean))];
+  const unknown = methods.filter((m) => !isPaymentMethod(m));
+  if (unknown.length || !methods.length) return off("NEWEBPAY_METHODS 含有不支援的付款方式");
+  if (expireDays > 180) return off("NEWEBPAY_EXPIRE_DAYS 不可超過 180");
+  return {
+    enabled: true,
+    mode,
+    merchantId,
+    hashKey,
+    hashIV,
+    baseUrl: NEWEBPAY_URL[mode],
+    methods: methods as PaymentMethod[],
+    expireDays,
+    refundApi: read(env, "NEWEBPAY_REFUND_API") === "true",
+  };
 }
 
 /** 正整數設定；未設定用預設值，格式錯誤則拒絕啟動，避免誤把限制關掉 */
@@ -232,7 +263,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
 
   const paymentProvider = (read(env, "PAYMENT_PROVIDER") ?? "ecpay") as PaymentProviderCode;
   if (!["ecpay", "newebpay"].includes(paymentProvider)) errors.push("PAYMENT_PROVIDER 只能是 ecpay / newebpay");
-  const newebpay = resolveNewebpay(env, isProduction);
+  const newebpay = resolveNewebpay(env, isProduction, errors);
   // 預設金流不可用時不會自動改用另一家，線上付款直接停用
   if (paymentProvider === "newebpay" && !newebpay.enabled) warnings.push(`線上付款已停用：${newebpay.reason}`);
 

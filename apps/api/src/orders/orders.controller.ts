@@ -8,7 +8,7 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
-import { CreateOrderDto } from "./dto/create-order.dto";
+import { CreateOrderDto, RepayDto } from "./dto/create-order.dto";
 import { OrdersService } from "./orders.service";
 import { AuthGuard } from "../auth/auth.guard";
 import { CurrentUser } from "../auth/current-user.decorator";
@@ -49,7 +49,7 @@ export class OrdersController {
 
   @Post(":id/repay")
   @UseGuards(AuthGuard)
-  repay(@Param("id") id: string, @CurrentUser() user: { userId: string }) {
-    return this.ordersService.repay(id, user.userId);
+  repay(@Param("id") id: string, @Body() dto: RepayDto, @CurrentUser() user: { userId: string }) {
+    return this.ordersService.repay(id, user.userId, dto?.paymentMethod);
   }
 }
