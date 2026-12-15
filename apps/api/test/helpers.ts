@@ -49,7 +49,8 @@ export async function createUser(over: Partial<typeof users.$inferInsert> = {}):
   return user;
 }
 export async function tokenFor(t: TestApp, user: User) {
-  return t.app.get(SessionService).create(user);
+  // 管理員預設已通過兩步驟驗證；驗證流程本身由 admin-security.test.ts 測試
+  return t.app.get(SessionService).create(user, undefined, user.role === "admin" ? new Date() : undefined);
 }
 export const codeFrom = (mail?: Mail) => mail?.html.match(/>(\d{6})</)?.[1];
 

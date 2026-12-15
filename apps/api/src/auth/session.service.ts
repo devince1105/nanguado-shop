@@ -4,7 +4,7 @@ import { and, eq, gt, isNull, lt, ne, sql } from "drizzle-orm";
 import * as jwt from "jsonwebtoken";
 import { APP_CONFIG, type AppConfig } from "../config/app-config";
 
-export type AuthUser = { userId: string; email: string; role: string; sessionId: string };
+export type AuthUser = { userId: string; email: string; role: string; sessionId: string; mfaAt: Date | null };
 
 const ISSUER = "nanguado-shop-api";
 const HOUR = 3_600_000;
@@ -23,11 +23,11 @@ const policyOf = (role: string) => (role === "admin" ? POLICY.admin : POLICY.cus
 export class SessionService {
   constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {}
 
-  async create(user: Pick<User, "id" | "role">, userAgent?: string): Promise<string> {
+  async create(user: Pick<User, "id" | "role">, userAgent?: string, mfaAt?: Date): Promise<string> {
     const { ttl } = policyOf(user.role);
     const [row] = await getDb()
       .insert(sessions)
-      .values({ userId: user.id, expiresAt: new Date(Date.now() + ttl), userAgent: userAgent?.slice(0, 255) })
+      .values({ userId: user.id, expiresAt: new Date(Date.now() + ttl), userAgent: userAgent?.slice(0, 255), mfaAt })
       .returning({ id: sessions.id });
     await getDb().delete(sessions).where(and(eq(sessions.userId, user.id), lt(sessions.expiresAt, sql`now() - interval '30 days'`)));
     return jwt.sign({ sid: row.id }, this.config.jwtSecret, {
@@ -52,7 +52,7 @@ export class SessionService {
 
     const db = getDb();
     const [row] = await db
-      .select({ userId: users.id, email: users.email, role: users.role, lastUsedAt: sessions.lastUsedAt })
+      .select({ userId: users.id, email: users.email, role: users.role, lastUsedAt: sessions.lastUsedAt, mfaAt: sessions.mfaAt })
       .from(sessions)
       .innerJoin(users, eq(users.id, sessions.userId))
       .where(
@@ -70,7 +70,11 @@ export class SessionService {
     if (idle > 60_000) {
       await db.update(sessions).set({ lastUsedAt: new Date() }).where(eq(sessions.id, claims.sid));
     }
-    return { userId: row.userId, email: row.email, role: row.role, sessionId: claims.sid };
+    return { userId: row.userId, email: row.email, role: row.role, sessionId: claims.sid, mfaAt: row.mfaAt };
+  }
+
+  async markMfa(sessionId: string) {
+    await getDb().update(sessions).set({ mfaAt: new Date() }).where(eq(sessions.id, sessionId));
   }
 
   async revoke(sessionId: string, reason: string) {

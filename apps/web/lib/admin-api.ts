@@ -1,4 +1,6 @@
 import { API_URL } from "./api";
+import { requestMfa } from "./mfa";
+import { useAuthStore } from "./store/auth";
 import type {
   AdminUser,
   AdminUserListResponse,
@@ -35,6 +37,10 @@ async function adminFetch<T>(
   });
   if (!res.ok) {
     const body = await res.json().catch(() => null);
+    // 伺服器在執行前就拒絕，因此驗證後重送不會重複執行
+    if (res.status === 403 && body?.code === "MFA_RECENT_REQUIRED" && (await requestMfa())) {
+      return adminFetch<T>(path, useAuthStore.getState().token ?? token, init);
+    }
     throw new Error(body?.message ?? `API 請求失敗（${res.status}）`);
   }
   return res.json();
@@ -344,7 +350,7 @@ export function deleteMedia(token: string, id: string) {
 
 // ---------- 帳號安全 ----------
 
-export function changeAdminPassword(token: string, body: any) {
+export function changeAdminPassword(token: string, body: { oldPassword: string; newPassword: string }): Promise<unknown> {
   return fetch(`${API_URL}/api/v1/auth/change-password`, {
     method: "POST",
     headers: {
@@ -355,10 +361,35 @@ export function changeAdminPassword(token: string, body: any) {
   }).then(async (res) => {
     if (!res.ok) {
       const errBody = await res.json().catch(() => null);
+      if (res.status === 403 && errBody?.code === "MFA_RECENT_REQUIRED" && (await requestMfa())) {
+        return changeAdminPassword(useAuthStore.getState().token ?? token, body);
+      }
       throw new Error(errBody?.message ?? "變更密碼失敗");
     }
     return res.json();
   });
+}
+
+// ---------- 操作紀錄與管理員安全 ----------
+
+export type AuditLog = {
+  id: number;
+  createdAt: string;
+  actorId: string | null;
+  actorEmail: string | null;
+  action: string;
+  targetId: string | null;
+  result: "started" | "success" | "failed";
+  changes: Record<string, unknown> | null;
+  ip: string | null;
+};
+
+export function getAuditLogs(token: string, page: number) {
+  return adminFetch<{ items: AuditLog[]; pagination: { totalPages: number } }>(`/audit-logs?page=${page}`, token);
+}
+
+export function resetUserMfa(token: string, userId: string) {
+  return adminFetch<{ success: boolean }>(`/users/${userId}/reset-mfa`, token, { method: "POST" });
 }
 
 // ---------- 付款、退款與後續作業 ----------

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { MfaDialog } from "@/components/admin/MfaDialog";
 import { Toaster } from "@/components/ui/Toaster";
 import { getSettings } from "@/lib/api";
 
@@ -21,6 +22,7 @@ export default function RootLayout({
     <html lang="zh-Hant-TW" suppressHydrationWarning>
       <body className="flex min-h-screen flex-col">
         {children}
+        <MfaDialog />
         <Toaster />
       </body>
     </html>

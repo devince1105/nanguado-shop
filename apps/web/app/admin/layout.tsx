@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAuthStore } from "@/lib/store/auth";
 import { getAdminEnvironment } from "@/lib/admin-api";
+import { MfaGate } from "@/components/admin/MfaGate";
 import type { AdminEnvironmentResponse } from "@/lib/types";
 
 const NAV_ITEMS = [
@@ -17,54 +18,28 @@ const NAV_ITEMS = [
   { href: "/admin/banners", label: "首頁輪播", icon: "🖥️" },
   { href: "/admin/pages", label: "頁面內容", icon: "📄" },
   { href: "/admin/store", label: "商店設定", icon: "🏪" },
+  { href: "/admin/audit", label: "操作紀錄", icon: "📋" },
   { href: "/admin/settings", label: "帳號設定", icon: "⚙️" },
 ];
 
-export default function AdminLayout({
+function AdminShell({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   const router = useRouter();
   const pathname = usePathname();
   const user = useAuthStore((s) => s.user);
   const token = useAuthStore((s) => s.token);
-  const initAuth = useAuthStore((s) => s.initAuth);
   const logout = useAuthStore((s) => s.logout);
-  // 等 initAuth 完成後才判斷權限，避免重新整理時誤判未登入
-  const [checked, setChecked] = useState(false);
   const [env, setEnv] = useState<AdminEnvironmentResponse | null>(null);
-
-  useEffect(() => {
-    initAuth().finally(() => setChecked(true));
-  }, [initAuth]);
 
   // 確認為管理員後，向後端查詢目前連線的資料庫環境（唯讀）
   useEffect(() => {
-    if (checked && user?.role === "admin" && token) {
+    if (token) {
       getAdminEnvironment(token)
         .then(setEnv)
         .catch(() => setEnv(null));
     }
-  }, [checked, user, token]);
-
-  useEffect(() => {
-    if (!checked) return;
-    if (!user) {
-      router.replace(`/login?redirect=${encodeURIComponent(pathname)}`);
-    } else if (user.role !== "admin") {
-      router.replace("/");
-    }
-  }, [checked, user, router, pathname]);
-
-  if (!checked || !user || user.role !== "admin") {
-    return (
-      <div className="flex flex-1 items-center justify-center py-32">
-        <div className="text-center">
-          <span className="text-4xl">🎃</span>
-          <p className="mt-3 text-sm text-neutral-500">正在確認管理員身分…</p>
-        </div>
-      </div>
-    );
-  }
+  }, [token]);
 
   return (
     <div className="flex min-h-screen flex-1">
@@ -103,7 +78,7 @@ export default function AdminLayout({
 
         <div className="border-t border-neutral-800 px-3 py-4 space-y-1">
           <p className="px-3 pb-1 text-xs text-neutral-500 truncate">
-            {user.email}
+            {user?.email}
           </p>
           <Link
             href="/"
@@ -135,5 +110,44 @@ export default function AdminLayout({
         {children}
       </div>
     </div>
+  );
+}
+
+export default function AdminLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const user = useAuthStore((s) => s.user);
+  const initAuth = useAuthStore((s) => s.initAuth);
+  // 等 initAuth 完成後才判斷權限，避免重新整理時誤判未登入
+  const [checked, setChecked] = useState(false);
+
+  useEffect(() => {
+    initAuth().finally(() => setChecked(true));
+  }, [initAuth]);
+
+  useEffect(() => {
+    if (!checked) return;
+    if (!user) {
+      router.replace(`/login?redirect=${encodeURIComponent(pathname)}`);
+    } else if (user.role !== "admin") {
+      router.replace("/");
+    }
+  }, [checked, user, router, pathname]);
+
+  if (!checked || !user || user.role !== "admin") {
+    return (
+      <div className="flex flex-1 items-center justify-center py-32">
+        <div className="text-center">
+          <span className="text-4xl">🎃</span>
+          <p className="mt-3 text-sm text-neutral-500">正在確認管理員身分…</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <MfaGate key={user.id}>
+      <AdminShell>{children}</AdminShell>
+    </MfaGate>
   );
 }

@@ -9,9 +9,11 @@ import { AdminUsersController } from "./admin-users.controller";
 import { AdminUsersService } from "./admin-users.service";
 import { AdminStatsController } from "./admin-stats.controller";
 import { AdminEnvironmentController } from "./admin-environment.controller";
+import { AdminAuditController } from "./admin-audit.controller";
+import { AuthModule } from "../auth/auth.module";
 
 @Module({
-  imports: [ProductsModule, CategoriesModule, OrdersModule],
+  imports: [AuthModule, ProductsModule, CategoriesModule, OrdersModule],
   controllers: [
     AdminProductsController,
     AdminCategoriesController,
@@ -19,6 +21,7 @@ import { AdminEnvironmentController } from "./admin-environment.controller";
     AdminUsersController,
     AdminStatsController,
     AdminEnvironmentController,
+    AdminAuditController,
   ],
   providers: [AdminUsersService],
 })

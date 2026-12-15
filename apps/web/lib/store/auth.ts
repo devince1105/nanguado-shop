@@ -23,6 +23,8 @@ type AuthState = {
     phone?: string;
     address?: string;
   }) => Promise<User>;
+  /** 通過兩步驟驗證後換上新的 Session */
+  setToken: (token: string) => void;
   logout: () => void;
   initAuth: () => Promise<void>;
 };
@@ -156,6 +158,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } finally {
       set({ loading: false });
     }
+  },
+
+  setToken: (token) => {
+    window.localStorage.setItem("nanguado-token", token);
+    set({ token });
   },
 
   logout: () => {

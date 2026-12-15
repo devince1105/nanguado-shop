@@ -1,5 +1,5 @@
 import { Module } from "@nestjs/common";
-import { APP_GUARD } from "@nestjs/core";
+import { APP_GUARD, APP_INTERCEPTOR } from "@nestjs/core";
 import { ThrottlerModule } from "@nestjs/throttler";
 import { ProductsModule } from "./products/products.module";
 import { CategoriesModule } from "./categories/categories.module";
@@ -14,6 +14,7 @@ import { SettingsModule } from "./settings/settings.module";
 import { BannersModule } from "./banners/banners.module";
 import { MailModule } from "./mail/mail.module";
 import { AuthCoreModule } from "./auth/auth-core.module";
+import { AuditInterceptor } from "./auth/audit.interceptor";
 import { IpThrottlerGuard } from "./auth/ip-throttler.guard";
 import { PaymentsModule } from "./payments/payments.module";
 import { AppConfigModule } from "./config/config.module";
@@ -48,6 +49,7 @@ import { AppConfigModule } from "./config/config.module";
     MailModule,
   ],
   providers: [
+    { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },
     {
       provide: APP_GUARD,
       useClass: IpThrottlerGuard,

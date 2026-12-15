@@ -6,6 +6,7 @@ import {
   boolean,
   timestamp,
   jsonb,
+  bigint,
   unique,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
@@ -431,6 +432,30 @@ export const sessions = pgTable("sessions", {
   revokedAt: timestamp("revoked_at", { withTimezone: true }),
   revokedReason: varchar("revoked_reason", { length: 40 }),
   userAgent: varchar("user_agent", { length: 255 }),
+  /** 最近一次通過兩步驟驗證的時間；管理員沒有此值即不可使用後台 */
+  mfaAt: timestamp("mfa_at", { withTimezone: true }),
+});
+
+// ---------- 管理員安全 ----------
+export const adminMfa = pgTable("admin_mfa", {
+  userId: varchar("user_id", { length: 36 }).primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  secret: text("secret"),
+  confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+  pendingSecret: text("pending_secret"),
+  lastStep: bigint("last_step", { mode: "number" }).notNull().default(0),
+  recoveryHashes: text("recovery_hashes").array().notNull().default([]),
+});
+
+export const adminAuditLog = pgTable("admin_audit_log", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  actorId: varchar("actor_id", { length: 36 }),
+  action: varchar("action", { length: 120 }).notNull(),
+  targetId: varchar("target_id", { length: 64 }),
+  result: varchar("result", { length: 20 }).$type<"started" | "success" | "failed">().notNull(),
+  changes: jsonb("changes").$type<Record<string, unknown>>(),
+  ip: varchar("ip", { length: 64 }),
+  requestId: varchar("request_id", { length: 36 }),
 });
 
 // ---------- 一次性驗證碼（只存 HMAC，不存明文）----------
@@ -439,7 +464,7 @@ export const authCodes = pgTable(
   {
     id: varchar("id", { length: 36 }).primaryKey(),
     email: varchar("email", { length: 255 }).notNull(),
-    purpose: varchar("purpose", { length: 20 }).$type<"register" | "reset">().notNull(),
+    purpose: varchar("purpose", { length: 20 }).$type<"register" | "reset" | "mfa">().notNull(),
     codeHash: varchar("code_hash", { length: 64 }).notNull(),
     attempts: integer("attempts").notNull().default(0),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),

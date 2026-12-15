@@ -1,11 +1,35 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuthStore } from "@/lib/store/auth";
 import { useToastStore } from "@/lib/store/toast";
 import { changeAdminPassword } from "@/lib/admin-api";
+import { getMfaStatus, type MfaStatus } from "@/lib/mfa";
+import { MfaSetup } from "@/components/admin/MfaSetup";
 import { Eye, EyeOff } from "lucide-react";
+
+function MfaSection() {
+  const [status, setStatus] = useState<MfaStatus | null>(null);
+  const [editing, setEditing] = useState(false);
+  useEffect(() => {
+    if (!editing) getMfaStatus().then(setStatus, () => setStatus(null));
+  }, [editing]);
+
+  return (
+    <div className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-sm">
+      <h3 className="mb-5 border-b border-neutral-100 pb-3 text-sm font-bold text-neutral-800">兩步驟驗證</h3>
+      {editing ? (
+        <MfaSetup onDone={() => setEditing(false)} />
+      ) : (
+        <div className="flex items-center justify-between gap-4 text-sm text-neutral-600">
+          <p>剩餘復原碼：{status?.recoveryCodesLeft ?? "—"} 組。更換手機或復原碼不足時，請重新設定。</p>
+          <button onClick={() => setEditing(true)} className="shrink-0 rounded-lg border border-neutral-300 px-4 py-2 font-medium hover:bg-neutral-50">重新設定</button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function AdminSettingsPage() {
   const router = useRouter();
@@ -65,6 +89,8 @@ export default function AdminSettingsPage() {
           管理並維護您的登入帳號安全性
         </p>
       </div>
+
+      <MfaSection />
 
       <div className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-sm">
         <h3 className="text-sm font-bold text-neutral-800 border-b border-neutral-100 pb-3 mb-5">
