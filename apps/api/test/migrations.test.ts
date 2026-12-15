@@ -71,3 +71,30 @@ it("補齊舊版 API 在轉換期間處理的訂單，不影響新版訂單，�
     await pool.query("DELETE FROM products WHERE id = 'lp'");
   }
 });
+
+it("舊版重新付款會換新編號但不留紀錄：校正後兩組編號都對得到訂單", async () => {
+  const order = async (id: string, paid: boolean) => {
+    await pool.query(
+      `INSERT INTO orders(id, merchant_trade_no, total_amount, status, is_paid, payment_type, paid_at, recipient_name, recipient_phone, recipient_email, recipient_address, created_at, updated_at)
+       VALUES ($1::text, $1::text || '-new', 100, $2, $3, CASE WHEN $3 THEN 'Credit_CreditCard' END, CASE WHEN $3 THEN now() END, 'a', 'b', 'c', 'd', now() - interval '10 days', now())`, [id, paid ? "paid" : "pending", paid]);
+    await pool.query(`INSERT INTO payment_attempts(id, order_id, merchant_trade_no, amount) VALUES ($1::text, $1::text, $1::text || '-old', 100)`, [id]);
+  };
+  await order("R-paid", true);
+  await order("R-pending", false);
+  const client = await pool.connect();
+  try {
+    expect(await reconcileLegacyOrders(client)).toMatchObject({ inserted: 2 });
+    const { rows } = await pool.query(
+      `SELECT merchant_trade_no AS no, status, amount, created_at > now() AT TIME ZONE 'UTC' - interval '3 days' AS recent FROM payment_attempts WHERE order_id LIKE 'R-%' ORDER BY 1`);
+    expect(rows.filter((r) => r.no.endsWith("-new"))).toEqual([
+      { no: "R-paid-new", status: "paid", amount: 100, recent: false },
+      // 仍可能付款：以換號時間計算，才會在自動對帳的 3 天範圍內
+      { no: "R-pending-new", status: "created", amount: 100, recent: true },
+    ]);
+    expect(rows.filter((r) => r.no.endsWith("-old")).map((r) => r.status)).toEqual(["created", "created"]);
+    expect(await reconcileLegacyOrders(client)).toEqual({ inserted: 0, items: 0, attempts: 0 });
+  } finally {
+    client.release();
+    await pool.query("DELETE FROM orders WHERE id LIKE 'R-%'");
+  }
+});

@@ -7,6 +7,7 @@
 
 ## B. 合併到 `main` 之前
 - [ ] 關閉 Vercel 正式網域自動指派、Render Auto-Deploy，並設定 `main` 分支保護（[說明](README.md)）
+- [ ] 確認 Render 的 Build／Start 指令與 Node 版本（需 20 以上，建議 22，與 CI 相同），並查明為何 7 月 20 日之後的 `main` 沒有部署
 - [ ] 依[環境變數表](environment-matrix.md)設定 Render 與 Vercel
 - [ ] 依[憑證更換清單](../security/credential-rotation-checklist.md)更換金鑰
 - [ ] 確認 Neon 的還原期限，並完成一次還原演練（[步驟](database-runbook.md)）
