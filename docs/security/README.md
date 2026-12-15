@@ -13,6 +13,7 @@
 | SEC-4 | 購物車結帳原子化、下單與貨到付款上限、後台改庫存的版本檢查 | 無 |
 | SEC-5 | 前台 nonce CSP 與安全標頭；修正登入後的任意導向；瀏覽器不再快取電話與地址（[說明](browser-security.md)） | 無 |
 | SEC-6 | log 統一遮罩與請求編號；沙箱不送真實個資；隱私權政策與實際處理一致（[盤點](data-processing.md)） | 無 |
+| SEC-7 | 更新有弱點的套件、套件發布滿 7 天才安裝、CI 阻擋弱點、容器非 root（[說明](supply-chain.md)） | 無 |
 
 ## 資料庫遷移流程
 `drizzle-kit push` 已停用，改用 `packages/db/migrations/*.sql`：

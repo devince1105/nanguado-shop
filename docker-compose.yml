@@ -20,6 +20,9 @@ services:
     build:
       context: .
       dockerfile: apps/api/Dockerfile
+    # 不需要任何額外系統權限
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     ports:
       - "127.0.0.1:4000:4000"
     depends_on:
@@ -35,6 +38,9 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+    # 不需要任何額外系統權限
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:
