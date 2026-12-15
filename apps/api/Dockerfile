@@ -26,8 +26,8 @@ COPY --from=builder /app/out/full/ .
 COPY --from=builder /app/tsconfig.json ./tsconfig.json
 RUN pnpm run build --filter=@repo/api
 
-# Prune devDependencies to keep the final image minimal
-RUN CI=true pnpm prune --prod
+# 只保留正式環境套件。不可用 pnpm prune：在 monorepo 會連子專案的套件一併移除，導致無法啟動
+RUN find . -name node_modules -type d -prune -exec rm -rf {} + && CI=true pnpm install --prod --frozen-lockfile
 
 # 3. Production Runner Stage
 FROM base AS runner
