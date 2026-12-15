@@ -53,9 +53,9 @@ describe("一次性驗證碼", () => {
   it("重寄後舊碼失效", async () => {
     const user = await createUser();
     const first = await requestReset(user.email);
-    let second = await requestReset(user.email);
+    await t.call("post", "/auth/forgot-password", { body: { email: user.email } }).expect(201);
     await vi.waitFor(() => expect(mailFor(user.email)).toHaveLength(2));
-    second = codeFrom(mailFor(user.email)[1])!;
+    const second = codeFrom(mailFor(user.email)[1])!;
     if (first !== second) await reset(user.email, first).expect(400);
     await reset(user.email, second).expect(201);
   });
