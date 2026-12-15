@@ -43,7 +43,8 @@
 | `ECPAY_LOGISTICS_MODE/MERCHANT_ID/HASH_KEY/HASH_IV` | 綠界物流 | 超商取貨 | 待確認 |
 | `LOGISTICS_SENDER_NAME`、`LOGISTICS_SENDER_PHONE` | 寄件人 | 超商取貨 | 未設定（新變數） |
 | `INVOICE_ENABLED`、`ECPAY_INVOICE_*` | 電子發票 | 目前停用 | 不設定 |
-| `NEWEBPAY_*` | 藍新 | 尚未開放 | 不設定 |
+| `NEWEBPAY_*` | 藍新，各項定義見[操作手冊](../newebpay-runbook.md) | 正式收款核准前不需要 | 不設定；`NEWEBPAY_PRODUCTION_ENABLED` 須 owner 核准 |
+| `ADMIN_ALERT_EMAIL` | 付款異常通知收件人 | 建議 | 待確認；未設定時只在後台顯示 |
 | `ECPAY_ACTION_URL`、`ECPAY_LOGISTICS_ACTION_URL` | 已停用 | — | 如有請移除 |
 
 ### 商業規則與保存期限

@@ -1,6 +1,6 @@
 import { resolve } from "path";
 import type { PlaywrightTestConfig } from "@playwright/test";
-import { SSR_API_KEY, WEB } from "./env";
+import { SSR_API_KEY, WEB, WEB_PORT } from "./env";
 
 const cwd = resolve(__dirname, "../apps/web");
 const shared = { cwd, url: `${WEB}/login`, reuseExistingServer: false, timeout: 90_000 };
@@ -12,7 +12,7 @@ export const webServer: Server =
   process.env.E2E_RUNTIME === "workers"
     ? {
         ...shared,
-        command: `npx wrangler dev --port 3000 --var SSR_API_KEY:${SSR_API_KEY}`,
+        command: `npx wrangler dev --port ${WEB_PORT} --var SSR_API_KEY:${SSR_API_KEY}`,
         env: { WRANGLER_SEND_METRICS: "false" },
       }
-    : { ...shared, command: "npx next start -p 3000", env: { NODE_ENV: "production", SSR_API_KEY } };
+    : { ...shared, command: `npx next start -p ${WEB_PORT}`, env: { NODE_ENV: "production", SSR_API_KEY } };

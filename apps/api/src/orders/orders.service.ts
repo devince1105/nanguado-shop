@@ -26,6 +26,8 @@ import { LogisticsRejectedError, EcpayLogisticsService } from "../ecpay/ecpay-lo
 import { InventoryService, type StockLine } from "../inventory/inventory.service";
 import { OrderJobsService } from "../payments/order-jobs.service";
 import { PaymentTransactionService } from "../payments/payment-transaction.service";
+import { paymentView } from "../payments/payment-view";
+import type { PaymentMethod } from "../payments/payment-methods";
 import { generateMerchantTradeNo } from "../payments/trade-no";
 import { EcpayInvoiceService } from "../ecpay/ecpay-invoice.service";
 
@@ -138,8 +140,9 @@ export class OrdersService {
     }
 
     // 服務停用時在建立任何資料前就拒絕，避免留下無法付款的訂單
+    const method: PaymentMethod = !dto.paymentMethod || dto.paymentMethod === "credit_card" || dto.paymentMethod === "cvs_cod" ? "credit" : dto.paymentMethod;
     if (dto.paymentMethod !== "cvs_cod") {
-      this.payments.assertAvailable();
+      this.payments.assertAvailable(method);
     }
     if (shippingType === "cvs" && !this.ecpayLogisticsService.enabled) {
       throw new ServiceUnavailableException("超商取貨目前暫停服務");
@@ -239,7 +242,7 @@ export class OrdersService {
       }
       // 下單即保留庫存；付款時不會重複扣，逾期由 OrderExpiryService 釋出
       if (stockHoldExpiresAt) await this.inventory.deductForOrder(tx, order.id);
-      return { order, attempt: await this.payments.createAttempt(tx, order, merchantTradeNo), taken };
+      return { order, attempt: await this.payments.createAttempt(tx, order, merchantTradeNo, method), taken };
     });
 
     const created = await this.getById(order.id);
@@ -350,6 +353,32 @@ export class OrdersService {
     };
   }
 
+  /** 貨到付款訂單已扣庫存並建立物流，不可再線上付款；帳號仍可繳費或結果確認中時也不可 */
+  private canRepay(order: Order, state: string) {
+    const lapsed = order.stockHoldExpiresAt && order.stockHoldExpiresAt.getTime() <= Date.now();
+    return order.status === "pending" && ["awaiting", "failed"].includes(state) && this.payments.available && !lapsed;
+  }
+
+  /** 只能查看自己的訂單；回 404 而非 403，避免洩漏訂單是否存在 */
+  async getForCustomer(id: string, userId: string) {
+    const order = await this.getById(id);
+    if (order.userId !== userId) throw new NotFoundException(`找不到訂單：${id}`);
+    const attempts = await getDb().query.paymentAttempts.findMany({ where: eq(paymentAttempts.orderId, id) });
+    const latest = attempts.find((a) => a.merchantTradeNo === order.merchantTradeNo);
+    const paymentInfo = paymentView(order, attempts, latest?.status === "created" && (await this.payments.hasReturned(latest.id)));
+    return { ...order, paymentInfo, canRepay: this.canRepay(order, paymentInfo.state) };
+  }
+
+  async refreshPayment(id: string, userId: string) {
+    const order = await getDb().query.orders.findFirst({ where: eq(orders.id, id) });
+    if (!order || order.userId !== userId) throw new NotFoundException(`找不到訂單：${id}`);
+    if (order.status === "pending" && order.paymentType !== "CVS_COD") {
+      await this.rateLimit.consume({ name: "payment-refresh", subject: userId, max: 30, windowSec: 3600 });
+      await this.payments.refresh(order);
+    }
+    return this.getForCustomer(id, userId);
+  }
+
   async getByUserId(userId: string) {
     const db = getDb();
     const rows = await db.query.orders.findMany({
@@ -357,6 +386,7 @@ export class OrdersService {
       with: { items: true },
       orderBy: (order, { desc }) => desc(order.createdAt),
     });
+    const attempts = rows.length ? await db.query.paymentAttempts.findMany({ where: inArray(paymentAttempts.orderId, rows.map((o) => o.id)) }) : [];
 
     return rows.map((order) => {
       const subtotal = order.items.reduce(
@@ -370,9 +400,8 @@ export class OrdersService {
         shippingFee: Math.max(0, order.totalAmount - subtotal),
       };
 
-      // 貨到付款訂單已扣庫存並建立物流，不可再線上付款
-      const canRepay = order.status === "pending" && order.paymentType !== "CVS_COD" && this.payments.available && !(order.stockHoldExpiresAt && order.stockHoldExpiresAt.getTime() <= Date.now());
-      return { ...enhancedOrder, canRepay };
+      const paymentInfo = paymentView(order, attempts.filter((a) => a.orderId === order.id));
+      return { ...enhancedOrder, paymentInfo, canRepay: this.canRepay(order, paymentInfo.state) };
     });
   }
 
@@ -464,13 +493,15 @@ export class OrdersService {
     if (received > refunded.reduce((sum, r) => sum + r.amount, 0)) await this.payments.flag(tx, order.id, "refund_required");
   }
 
-  async repay(orderId: string, userId: string) {
+  async repay(orderId: string, userId: string, method: PaymentMethod = "credit") {
     const order = await getDb().query.orders.findFirst({ where: eq(orders.id, orderId) });
     if (!order || order.userId !== userId) throw new NotFoundException(`找不到訂單：${orderId}`);
     if (order.status !== "pending" || order.paymentType === "CVS_COD") {
       throw new BadRequestException("只有待付款的訂單才能重新付款");
     }
-    return { success: true, payment: await this.payments.repay(orderId) };
+    // 每次重新付款都會向金流商查詢，過多查無交易會鎖住整間商店
+    await this.rateLimit.consume({ name: "repay", subject: userId, max: 5, windowSec: 3600 });
+    return { success: true, payment: await this.payments.repay(orderId, method) };
   }
 
   async voidInvoice(id: string) {

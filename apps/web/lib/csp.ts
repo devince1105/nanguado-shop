@@ -5,6 +5,7 @@ const PAYMENT_HOSTS = [
   "https://logistics.ecpay.com.tw",
   "https://logistics-stage.ecpay.com.tw",
   "https://ccore.newebpay.com",
+  "https://core.newebpay.com",
 ];
 const GOOGLE = "https://accounts.google.com/gsi/";
 

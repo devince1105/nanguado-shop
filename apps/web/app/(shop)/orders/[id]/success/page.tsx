@@ -3,7 +3,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { PaymentPanel } from "@/components/PaymentPanel";
 import { API_URL, formatPrice } from "@/lib/api";
 import { useAuthStore } from "@/lib/store/auth";
 import type { Order } from "@/lib/types";
@@ -31,31 +32,40 @@ export default function OrderSuccessPage() {
     initAuth().finally(() => setAuthChecked(true));
   }, [initAuth]);
 
-  // 帶 token 查訂單；後端只回傳屬於本人的訂單
-  useEffect(() => {
-    if (!authChecked) return;
-    if (!token) {
-      setLoading(false);
-      return;
-    }
-    let active = true;
-    (async () => {
+  // 帶 token 查訂單；後端只回傳屬於本人的訂單。refresh 會請後端向金流商確認結果
+  const load = useCallback(
+    async (refresh = false) => {
+      if (!token) return;
       try {
-        const res = await fetch(`${API_URL}/api/v1/orders/${id}`, {
+        const res = await fetch(`${API_URL}/api/v1/orders/${id}${refresh ? "/payment/refresh" : ""}`, {
+          method: refresh ? "POST" : "GET",
           headers: { Authorization: `Bearer ${token}` },
           cache: "no-store",
         });
-        if (active && res.ok) setOrder(await res.json());
+        if (res.ok) setOrder(await res.json());
       } catch {
         // 略過；下方以 order === null 呈現
-      } finally {
-        if (active) setLoading(false);
       }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [authChecked, token, id]);
+    },
+    [id, token],
+  );
+  useEffect(() => {
+    if (authChecked) void load().finally(() => setLoading(false));
+  }, [authChecked, load]);
+
+  // 付款通知通常在數秒內送達；等待期間自動更新，第 4 次起請後端主動查詢
+  const state = order?.paymentInfo?.state;
+  useEffect(() => {
+    if (state !== "awaiting" && state !== "confirming" && state !== "issued") return;
+    let count = 0;
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      count += 1;
+      if (count > 20) return clearInterval(timer);
+      void load(state === "confirming" && count % 4 === 0);
+    }, state === "issued" ? 30_000 : 3_000);
+    return () => clearInterval(timer);
+  }, [state, load]);
 
   if (loading) {
     return (
@@ -91,28 +101,7 @@ export default function OrderSuccessPage() {
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6">
-      {/* 綠色打勾 */}
-      <div className="text-center">
-        <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-green-100">
-          <svg
-            className="h-10 w-10 text-green-600"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            strokeWidth={2.5}
-          >
-            <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" />
-          </svg>
-        </div>
-        <h1 className="mt-5 text-2xl font-bold text-neutral-900">
-          {order.isPaid ? "付款成功！" : "訂單已成立"}
-        </h1>
-        <p className="mt-2 text-sm text-neutral-500">
-          {order.isPaid
-            ? "感謝您的購買，我們將盡快為您出貨。"
-            : "已收到您的訂單，付款完成後將盡快為您出貨。"}
-        </p>
-      </div>
+      <PaymentPanel order={order} token={token!} onRefresh={() => load(true)} />
 
       {/* 訂單資訊 */}
       <div className="mt-8 rounded-2xl border border-neutral-100 p-6">
@@ -127,10 +116,8 @@ export default function OrderSuccessPage() {
             <p className="text-neutral-400">訂單狀態</p>
             <p className="mt-0.5 font-medium text-neutral-900">
               {STATUS_LABELS[order.status] ?? order.status}
-              {order.isPaid && order.paymentType && (
-                <span className="ml-2 text-xs text-neutral-400">
-                  （{order.paymentType}）
-                </span>
+              {order.paymentInfo?.label && (
+                <span className="ml-2 text-xs text-neutral-400">（{order.paymentInfo.label}）</span>
               )}
             </p>
           </div>

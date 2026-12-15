@@ -6,6 +6,8 @@ API 啟動時會驗證設定；訊息只含變數名稱，不含值。
 |---|---|---|---|
 | API 核心 | Render | `DATABASE_URL`、`JWT_SECRET`（≥32 亂數字元）、`API_BASE_URL`、`WEB_BASE_URL`（https） | **拒絕啟動** |
 | 綠界金流 | Render | `ECPAY_MERCHANT_ID/HASH_KEY/HASH_IV` | 停用線上付款 |
+| 藍新金流 | Render | `PAYMENT_PROVIDER=newebpay`、`NEWEBPAY_MODE`、`NEWEBPAY_PRODUCTION_ENABLED`、`NEWEBPAY_MERCHANT_ID/HASH_KEY/HASH_IV`、`NEWEBPAY_METHODS` | 預設停用；任一條件不符即停用，不會改用綠界或測試金鑰 |
+| 付款異常通知 | Render | `ADMIN_ALERT_EMAIL` | 只在後台顯示，不寄信；格式錯誤則拒絕啟動 |
 | 綠界物流 | Render | `ECPAY_LOGISTICS_*`、`LOGISTICS_SENDER_NAME/PHONE` | 停用超商取貨 |
 | 商業規則 | Render | `STOCK_HOLD_MINUTES`、`UNPAID_MAX_OPEN_ORDERS`、`ORDER_MAX_PER_HOUR`、`COD_MAX_AMOUNT`、`COD_MAX_OPEN_ORDERS`、`COD_MAX_UNCOLLECTED` | 使用預設值 30 / 3 / 20 / 3000 / 2 / 2（[說明](../adr/0003-inventory-and-cod-policy.md)）；格式錯誤則拒絕啟動 |
 | 保存天數 | Render | `AUDIT_LOG_RETENTION_DAYS`、`ORDER_PII_RETENTION_DAYS` | 預設皆 180，最少 90 |

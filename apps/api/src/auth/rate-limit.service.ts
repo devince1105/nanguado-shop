@@ -50,6 +50,15 @@ export class RateLimitService {
     if (row && row.count >= limit.max) this.tooMany();
   }
 
+  /** 目前視窗的計數；沒有紀錄或已過期時為 null */
+  async peek(limit: Pick<Limit, "name" | "subject">): Promise<{ count: number; resetAt: Date } | null> {
+    const [row] = await getDb()
+      .select({ count: rateLimits.count, resetAt: rateLimits.resetAt })
+      .from(rateLimits)
+      .where(and(eq(rateLimits.key, this.key(limit)), gt(rateLimits.resetAt, sql`now()`)));
+    return row ?? null;
+  }
+
   async clear(limit: Pick<Limit, "name" | "subject">): Promise<void> {
     await getDb().delete(rateLimits).where(eq(rateLimits.key, this.key(limit)));
   }

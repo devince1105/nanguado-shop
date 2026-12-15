@@ -1,7 +1,10 @@
 /** 端對端測試的固定環境：只使用本機服務與假資料，並清空所有外部服務設定 */
 export const DATABASE_URL = process.env.E2E_DATABASE_URL ?? "postgresql://postgres@127.0.0.1:55432/shop_e2e";
-export const API = "http://localhost:4000";
-export const WEB = "http://localhost:3000";
+/** 本機 port 被占用時可更換；前台須以相同的 NEXT_PUBLIC_API_URL 建置 */
+const API_PORT = process.env.E2E_API_PORT ?? "4000";
+export const WEB_PORT = process.env.E2E_WEB_PORT ?? "3000";
+export const API = `http://localhost:${API_PORT}`;
+export const WEB = `http://localhost:${WEB_PORT}`;
 export const PASSWORD = "correct-horse-battery-9";
 export const BUYER = "buyer@example.com";
 export const ADMIN = "boss@example.com";
@@ -18,6 +21,7 @@ export const apiEnv: Record<string, string> = {
   ...Object.fromEntries(BLANK.map((k) => [k, ""])),
   ...Object.fromEntries(KINDS.flatMap((p) => ["MODE", "MERCHANT_ID", "HASH_KEY", "HASH_IV"].map((k) => [`${p}_${k}`, ""]))),
   APP_ENV: "development",
+  PORT: API_PORT,
   CLIENT_IP_HEADER: "x-test-ip",
   DATABASE_URL,
   JWT_SECRET: "test-only-0123456789-abcdefghijklmnopqrstuv",
@@ -26,6 +30,18 @@ export const apiEnv: Record<string, string> = {
   SSR_API_KEY,
   PAYMENT_PROVIDER: "ecpay",
   INVOICE_ENABLED: "",
+};
+
+/** 官方手冊公開的範例金鑰；付款頁與 API 皆以假頁面取代 */
+export const NEWEBPAY = { merchantId: "MS127874575", hashKey: "Fs5cX1TGqYM2PpdbE14a9H83YQSQF5jn", hashIV: "C6AcmfqJILwgnhIP" };
+export const newebpayEnv: Record<string, string> = {
+  ...apiEnv,
+  PAYMENT_PROVIDER: "newebpay",
+  NEWEBPAY_MODE: "sandbox",
+  NEWEBPAY_MERCHANT_ID: NEWEBPAY.merchantId,
+  NEWEBPAY_HASH_KEY: NEWEBPAY.hashKey,
+  NEWEBPAY_HASH_IV: NEWEBPAY.hashIV,
+  NEWEBPAY_METHODS: "credit,atm",
 };
 
 export function assertLocalDatabase() {

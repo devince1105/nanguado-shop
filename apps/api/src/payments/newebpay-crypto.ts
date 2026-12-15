@@ -1,5 +1,9 @@
-import { createCipheriv, createDecipheriv, createHash, timingSafeEqual } from "crypto";
+import { createCipheriv, createDecipheriv, createHash, timingSafeEqual } from "node:crypto";
 
+/**
+ * 藍新加解密。只用 node:crypto 與全域 Buffer，不依賴 NestJS，
+ * 在 Node.js 與 Cloudflare workerd（nodejs_compat）結果相同。
+ */
 export type NewebpayKeys = { hashKey: string; hashIV: string };
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex").toUpperCase();
@@ -7,6 +11,7 @@ const sha256 = (text: string) => createHash("sha256").update(text).digest("hex")
 /** PHP http_build_query 相容的編碼（空白為 +） */
 export const buildQuery = (params: Record<string, string>) => new URLSearchParams(params).toString();
 
+/** 4.1.1 加密；取消授權與請退款的 PostData_ 使用相同方式 */
 export function encryptTradeInfo(query: string, { hashKey, hashIV }: NewebpayKeys): string {
   const cipher = createCipheriv("aes-256-cbc", hashKey, hashIV);
   return cipher.update(query, "utf8", "hex") + cipher.final("hex");
