@@ -1,6 +1,6 @@
 # 藍新沙箱 staging API。說明見 docs/newebpay-staging.md。
 # 不含任何金鑰；sync: false 的值由 owner 在 Render 畫面輸入。
-# 請建立在「另一個 Render workspace」：免費時數由整個 workspace 共用，用完會連同正式 API 一起暫停。
+# 可與正式 API 放在同一個 workspace：正式 API 是付費方案，不受免費時數用完影響。
 services:
   - type: web
     name: nanguado-shop-api-staging

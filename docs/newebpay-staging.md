@@ -5,9 +5,9 @@
 ## 1. 資源盤點
 | 服務 | 現況 | 可否重用 |
 |---|---|---|
-| Render | 只找到正式 API；沒有 Render 登入，看不到方案與其他服務 | 不可：正式 API 連接正式資料庫 |
+| Render | 正式 API 為 Starter 付費方案，不會休眠，部署版本為 `a1609bd`（2026-07-20，落後 `main`） | 不可：正式 API 連接正式資料庫 |
 | Vercel | 每個分支已有預覽站，須登入 Vercel 才能開啟 | **可以**，但須先改 API 網址（見下） |
-| Neon | 正式庫與開發庫；沒有登入，看不到方案 | 不可：另建專案 |
+| Neon | 正式專案 `nanguado-shop` 為 Launch 方案，依用量計費；owner 另有一個免費方案帳號 | 不可：在免費帳號另建專案 |
 | Cloudflare | Workers 測試站只有前台 | 不需要 |
 
 **注意：Vercel 的 Preview 與 Production 共用同一個 `NEXT_PUBLIC_API_URL`，預覽站目前會連到正式 API。** 必須先為 staging 分支設定專用值。
@@ -15,11 +15,12 @@
 ## 2. 方案與費用
 | 方案 | 月費 | 說明 |
 |---|---|---|
-| **A. 另一個 Render workspace 的免費服務 + 新 Neon 免費專案 + Vercel 預覽站（建議）** | $0 | 閒置 15 分鐘休眠，喚醒約 1 分鐘；驗收前先開啟一次 API |
+| **A. 同一個 Render workspace 的免費服務 + Neon 免費帳號的新專案 + Vercel 預覽站（建議）** | $0 | 閒置 15 分鐘休眠，喚醒約 1 分鐘；驗收前先開啟一次 API |
 | B. Render 付費服務 | 約 $7 | 不休眠；可測試真實的通知時間 |
 | C. 本機 API + 臨時通道 | $0 | 會把本機服務公開到網路，只適合短時間除錯 |
 
-- 不要把 staging 放在正式 API 的 workspace：免費時數（每月 750 小時）由整個 workspace 共用，用完時**所有免費服務都會暫停**。
+- staging 可與正式 API 放在同一個 workspace：每月 750 小時用完時只會暫停免費服務，正式 API 是付費方案，不受影響。
+- Neon 專案若建在 Launch 帳號，會依用量計費，因此改用免費帳號。
 - 不要從正式庫建立 Neon 分支：分支會複製真實客人資料。
 - Render 免費服務不能使用 SMTP 的 25、465、587 port，寄信請用 `RESEND_API_KEY`。
 
@@ -32,7 +33,7 @@
    ```bash
    ./deploy/setup-staging-db.sh
    ```
-4. **Render**：使用能存取 `devince1105/nanguado-shop` 的帳號，從左上角選單建立新 workspace。選 New > Blueprint，連接 repo，分支選 `feat/newebpay-4-docs`，Blueprint Path 填 `deploy/render.staging.yaml`，再輸入下表的值。
+4. **Render**：使用能存取 `devince1105/nanguado-shop` 的帳號，也就是正式 API 所在的 workspace。選 New > Blueprint，連接 repo，分支選 `feat/newebpay-4-docs`，Blueprint Path 填 `deploy/render.staging.yaml`，再輸入下表的值。
 5. **Vercel**：新增 `NEXT_PUBLIC_API_URL`，環境只選 Preview 並指定分支 `feat/newebpay-4-docs`，值為 staging API 網址，再重新部署該分支。
 6. 回到 Render，將 `WEB_BASE_URL` 設為該分支的固定預覽網址並重新部署。
 
