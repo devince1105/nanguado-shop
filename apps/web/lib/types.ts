@@ -114,8 +114,17 @@ export type Order = {
   payment?: PaymentForm;
   /** 訂單列表才有：是否可重新付款 */
   canRepay?: boolean;
+  /** 線上付款期限；逾期未付款會自動取消 */
+  stockHoldExpiresAt?: string | null;
+  /** payment_expired / uncollected；人工取消為 null */
+  cancelReason?: string | null;
   /** 後台用：需要人工處理的原因代碼 */
   reviewReason?: string | null;
+};
+
+export const CANCEL_REASONS: Record<string, string> = {
+  payment_expired: "逾期未付款",
+  uncollected: "逾期未取貨",
 };
 
 /** 滿 NT$1,000 免運，未滿收 NT$60 */
@@ -188,6 +197,8 @@ export type AdminUser = {
   orderCount: number;
   /** 已付款訂單消費總額（元） */
   totalSpent: number;
+  /** 上次解除貨到付款限制後的未取貨次數 */
+  uncollected: number;
 };
 
 export type AdminUserListResponse = {

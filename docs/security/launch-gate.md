@@ -9,7 +9,7 @@ PASS 指程式在測試環境通過，不代表已部署到正式站。
 | 項目 | 狀態 | 依據 |
 |---|---|---|
 | 型別檢查、ESLint、正式版建置 | PASS | CI `verify` |
-| 單元與整合測試 | PASS | 198 項（API 180、前台 18），使用真實 PostgreSQL |
+| 單元與整合測試 | PASS | 218 項（API 200、前台 18），使用真實 PostgreSQL |
 | 端對端測試 | PASS | 24 項，真實 Chrome：大量瀏覽、購物、選門市、付款通知、貨到付款、後台兩步驟驗證 |
 | 登入、Session 撤銷、帳號復原 | PASS | `auth.test.ts` |
 | 權限：會員看不到他人資料、後台路由全數受保護 | PASS | `validation.test.ts` 自動比對所有後台路由 |
@@ -43,13 +43,14 @@ PASS 指程式在測試環境通過，不代表已部署到正式站。
 | 檢查是否有不認得的管理員 | BLOCKED | 查詢語法在非公開的稽核報告 |
 | 更換其他金鑰 | BLOCKED | [更換清單](credential-rotation-checklist.md) |
 | Render 環境變數 | BLOCKED | [環境清單](environment-inventory.md)；缺少必要設定時 API 會拒絕啟動 |
-| 備份並套用 migration 0000–0003 | BLOCKED | [流程](README.md) |
+| 備份並套用 migration 0000–0004 | BLOCKED | [流程](README.md) |
 | 寄信功能 | BLOCKED | 管理員設定兩步驟驗證時需要收信 |
 | 確認 API 看到的是真實 IP | BLOCKED | 部署後查看後台環境資訊，必要時設定 `CLIENT_IP_HEADER`；須先設定 [`SSR_API_KEY`](environment-inventory.md) |
 | Google 登入 | BLOCKED | 需在預覽站以真實帳號測試 |
 | GitHub、Neon、R2、各平台兩步驟驗證 | BLOCKED | [清單](supply-chain.md) |
 | 隱私權政策與退換貨條款 | BLOCKED | 需由法律專業人士審閱 |
-| 庫存保留與貨到付款上限 | BLOCKED | 需決定商業規則，見 [ADR 0003](../adr/0003-inventory-and-cod-policy.md) |
+| 庫存保留與貨到付款規則 | PASS | 已依 owner 規格實作並測試，見 [ADR 0003](../adr/0003-inventory-and-cod-policy.md) |
+| Render、Vercel 的 log 保存天數 | BLOCKED | 由平台方案決定，程式無法控制，見[說明](data-processing.md) |
 
 ## 部署順序
 1. 更換管理員密碼，備份資料庫

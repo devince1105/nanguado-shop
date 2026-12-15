@@ -43,6 +43,7 @@ export interface PaymentProvider {
 }
 
 export const REVIEW_REASONS = {
+  payment_unknown: "逾期但無法確認是否已付款，請至金流後台查詢",
   amount_mismatch: "付款金額與訂單不符",
   oversold: "已付款但庫存不足",
   duplicate_payment: "同一訂單重複付款，需退款",

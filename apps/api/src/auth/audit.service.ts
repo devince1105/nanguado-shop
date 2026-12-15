@@ -1,15 +1,38 @@
-import { Injectable, Logger } from "@nestjs/common";
+import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
 import { adminAuditLog, getDb, users } from "@repo/db";
-import { count, desc, eq } from "drizzle-orm";
+import { count, desc, eq, sql } from "drizzle-orm";
+import { APP_CONFIG, type AppConfig } from "../config/app-config";
 import { currentRequestId } from "../common/app-logger";
 import { paging } from "../common/validation";
 
 export type AuditEntry = Pick<typeof adminAuditLog.$inferInsert, "actorId" | "action" | "targetId" | "result" | "changes" | "ip">;
 
-/** 管理員操作與登入紀錄。程式不提供修改內容或刪除的功能；不可寫入密碼、金鑰、驗證碼或客人個資 */
+/** 管理員操作與登入紀錄。程式不提供修改內容或個別刪除的功能，只在逾保存期限後清除；不可寫入密碼、金鑰、驗證碼或客人個資 */
 @Injectable()
-export class AuditService {
+export class AuditService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AuditService.name);
+  private timer?: NodeJS.Timeout;
+
+  constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {}
+
+  onModuleInit() {
+    if (process.env.NODE_ENV === "test") return;
+    this.timer = setInterval(() => void this.purge().catch((err) => this.logger.error("逾期紀錄清除失敗", (err as Error).stack)), 6 * 3600_000);
+    this.timer.unref();
+  }
+  onModuleDestroy() {
+    clearInterval(this.timer);
+  }
+
+  /** 清除逾保存期限的操作紀錄，以及已失效的登入資料。不含訂單、付款與退款紀錄 */
+  async purge() {
+    const db = getDb();
+    const { rowCount } = await db.execute(sql`DELETE FROM admin_audit_log WHERE created_at < now() - make_interval(days => ${this.config.retention.auditLogDays})`);
+    await db.execute(sql`DELETE FROM sessions WHERE expires_at < now() - interval '30 days'`);
+    await db.execute(sql`DELETE FROM auth_codes WHERE expires_at < now() - interval '1 day'`);
+    await db.execute(sql`DELETE FROM rate_limits WHERE reset_at < now() - interval '1 day'`);
+    if (rowCount) this.logger.log(`已清除 ${rowCount} 筆逾期操作紀錄`);
+  }
 
   async record(entry: AuditEntry): Promise<number> {
     const [row] = await getDb()
