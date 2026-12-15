@@ -173,6 +173,29 @@ export class PaymentTransactionService implements OnModuleInit, OnModuleDestroy 
     return attempt?.orderId ?? null;
   }
 
+  /** 客人是否已從付款頁返回（代表供應商確實有這筆交易） */
+  async hasReturned(attemptId: string): Promise<boolean> {
+    const event = await getDb().query.paymentEvents.findFirst({ where: and(eq(paymentEvents.attemptId, attemptId), inArray(paymentEvents.source, ["return", "customer"])) });
+    return Boolean(event);
+  }
+
+  /**
+   * 客人在訂單頁要求更新付款狀態。只查詢確定存在的交易，避免消耗查無交易的額度；
+   * 結果不明時維持原狀。
+   */
+  async refresh(order: Pick<Order, "merchantTradeNo">) {
+    const attempt = await getDb().query.paymentAttempts.findFirst({ where: eq(paymentAttempts.merchantTradeNo, order.merchantTradeNo) });
+    const provider = attempt && this.router.byCode(attempt.provider);
+    if (!attempt || !provider || !["created", "failed"].includes(attempt.status)) return;
+    if (attempt.lastCheckedAt && Date.now() - attempt.lastCheckedAt.getTime() < 20_000) return;
+    if (provider.checkoutLifetimeMs !== null && !attempt.instructions && !(await this.hasReturned(attempt.id))) return;
+    try {
+      await this.reconcile(attempt);
+    } catch (err) {
+      if (!(err instanceof TradeUnknownError)) throw err;
+    }
+  }
+
   /** 以原供應商查詢並套用結果；結果不明時丟出 TradeUnknownError */
   async reconcile(attempt: PaymentAttempt): Promise<Outcome> {
     const provider = this.router.byCode(attempt.provider);

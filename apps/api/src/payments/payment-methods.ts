@@ -24,7 +24,7 @@ const deferred = (label: string, mpg: string, min: number, max: number, bufferMi
 });
 
 export const PAYMENT_METHODS = {
-  credit: instant("信用卡（一次付清）", "CREDIT"),
+  credit: instant("信用卡一次付清", "CREDIT"),
   applepay: instant("Apple Pay", "APPLEPAY"),
   googlepay: instant("Google Pay", "ANDROIDPAY"),
   samsungpay: instant("Samsung Pay", "SAMSUNGPAY"),

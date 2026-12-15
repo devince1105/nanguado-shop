@@ -9,6 +9,7 @@ import { getSessionId } from "@/lib/session";
 import { useCartStore } from "@/lib/store/cart";
 import { useToastStore } from "@/lib/store/toast";
 import { useAuthStore } from "@/lib/store/auth";
+import { fitsAmount, onlineMethods, submitPaymentForm, type PaymentOptions } from "@/lib/payment";
 import { calcShippingFee, type PaymentForm, type Order } from "@/lib/types";
 
 // 台灣公司統一編號 Checksum 校驗
@@ -44,24 +45,9 @@ type FormFields = {
   companyTaxId: string;
   companyTitle: string;
   donationCode: string;
-  paymentMethod: "credit_card" | "cvs_cod";
+  /** 線上付款方式代號，或 cvs_cod（超商貨到付款） */
+  paymentMethod: string;
 };
-
-/** 將綠界付款表單以隱藏 form POST 到綠界收銀台 */
-function submitPaymentForm(payment: PaymentForm) {
-  const form = document.createElement("form");
-  form.method = "POST";
-  form.action = payment.action;
-  for (const [name, value] of Object.entries(payment.params)) {
-    const input = document.createElement("input");
-    input.type = "hidden";
-    input.name = name;
-    input.value = String(value);
-    form.appendChild(input);
-  }
-  document.body.appendChild(form);
-  form.submit();
-}
 
 export default function CheckoutPage() {
   const router = useRouter();
@@ -94,7 +80,7 @@ export default function CheckoutPage() {
     paymentMethod: "credit_card",
   });
   const [submitting, setSubmitting] = useState(false);
-  const [options, setOptions] = useState<{ onlinePayment: boolean; storePickup: boolean; codMaxAmount?: number }>({ onlinePayment: true, storePickup: true });
+  const [options, setOptions] = useState<PaymentOptions>({ onlinePayment: true, storePickup: true });
 
   // 取得目前可用的付款 / 配送方式；失敗時維持預設，由後端下單時把關
   useEffect(() => {
@@ -158,7 +144,7 @@ export default function CheckoutPage() {
     // 表單由後端依環境產生，前端不寫死商店代號與端點
     let mapForm: PaymentForm;
     try {
-      const cod = fields.paymentMethod === "cvs_cod" ? "1" : "0";
+      const cod = isCod ? "1" : "0";
       const res = await fetch(`${API_URL}/api/v1/ecpay/store-map-form?subType=${encodeURIComponent(subType)}&cod=${cod}`);
       const body = await res.json().catch(() => null);
       if (!res.ok) throw new Error(body?.message ?? "無法開啟門市地圖");
@@ -195,6 +181,11 @@ export default function CheckoutPage() {
   const shippingFee = calcShippingFee(subtotal);
   const total = subtotal + shippingFee;
   const codOverLimit = options.codMaxAmount !== undefined && total > options.codMaxAmount;
+  const methods = onlineMethods(options);
+  // 選定的方式未開放或金額不符時，改用第一個可用的
+  const isCod = fields.shippingType === "cvs" && fields.paymentMethod === "cvs_cod" && !codOverLimit;
+  const usable = methods.filter((m) => fitsAmount(m, total));
+  const paymentMethod = isCod ? "cvs_cod" : (usable.find((m) => m.id === fields.paymentMethod) ?? usable[0])?.id;
 
   // 還原登入狀態；完成後才判斷是否需要導去登入，避免重新整理時誤踢已登入者
   useEffect(() => {
@@ -260,6 +251,11 @@ export default function CheckoutPage() {
       }
     }
 
+    if (!paymentMethod) {
+      showToast("目前沒有可用的付款方式", "error");
+      return;
+    }
+
     setSubmitting(true);
     try {
       const headers: Record<string, string> = {
@@ -273,14 +269,14 @@ export default function CheckoutPage() {
       const res = await fetch(`${API_URL}/api/v1/orders`, {
         method: "POST",
         headers,
-        body: JSON.stringify({ sessionId: getSessionId(), ...fields }),
+        body: JSON.stringify({ sessionId: getSessionId(), ...fields, paymentMethod }),
       });
       const body = await res.json().catch(() => null);
       if (!res.ok) {
         throw new Error(body?.message ?? `建立訂單失敗（${res.status}）`);
       }
       const order = body as Order;
-      if (fields.paymentMethod === "cvs_cod") {
+      if (isCod) {
         redirectingRef.current = true;
         clearCart();
         showToast("訂單已建立，超商貨到付款登記成功！", "success");
@@ -492,29 +488,39 @@ export default function CheckoutPage() {
 
           <h2 className="mt-8 text-base font-bold text-neutral-900">付款方式</h2>
           <div className="mt-4 space-y-3">
-            <label className={`flex cursor-pointer items-center gap-3 rounded-xl border px-4 py-3.5 transition-all ${fields.paymentMethod === "credit_card" ? "border-pumpkin-600 bg-pumpkin-50/50 ring-2 ring-pumpkin-600/10" : "border-neutral-200 bg-white hover:border-neutral-300"}`}>
-              <input
-                type="radio"
-                name="paymentMethod"
-                checked={fields.paymentMethod === "credit_card"}
-                disabled={!options.onlinePayment}
-                onChange={() => setFields((prev) => ({ ...prev, paymentMethod: "credit_card" }))}
-                className="accent-pumpkin-600 h-4 w-4"
-              />
-              <div>
-                <p className="text-sm font-bold text-neutral-900">信用卡</p>
-                <p className="text-xs text-neutral-500">
-                  {options.onlinePayment ? "由合作金流商的安全頁面付款，本站不接觸卡號" : "目前暫停服務"}
-                </p>
-              </div>
-            </label>
+            {methods.length === 0 && <p className="rounded-xl border border-neutral-200 px-4 py-3.5 text-sm text-neutral-500">線上付款目前暫停服務</p>}
+            {methods.map((m) => {
+              const fits = fitsAmount(m, total);
+              return (
+                <label key={m.id} className={`flex items-center gap-3 rounded-xl border px-4 py-3.5 transition-all ${fits ? "cursor-pointer" : "cursor-not-allowed opacity-60"} ${paymentMethod === m.id ? "border-pumpkin-600 bg-pumpkin-50/50 ring-2 ring-pumpkin-600/10" : "border-neutral-200 bg-white hover:border-neutral-300"}`}>
+                  <input
+                    type="radio"
+                    name="paymentMethod"
+                    checked={paymentMethod === m.id}
+                    disabled={!fits}
+                    onChange={() => setFields((prev) => ({ ...prev, paymentMethod: m.id }))}
+                    className="accent-pumpkin-600 h-4 w-4"
+                  />
+                  <div>
+                    <p className="text-sm font-bold text-neutral-900">{m.label}</p>
+                    <p className="text-xs text-neutral-500">
+                      {!fits
+                        ? `適用金額 ${formatPrice(m.min)}${m.max === null ? " 以上" : `～${formatPrice(m.max)}`}`
+                        : m.deferred
+                          ? "送出後取得繳費資訊，於期限內繳費即可"
+                          : "由合作金流商的安全頁面付款，本站不接觸付款資料"}
+                    </p>
+                  </div>
+                </label>
+              );
+            })}
 
             {fields.shippingType === "cvs" && (
-              <label className={`flex cursor-pointer items-center gap-3 rounded-xl border px-4 py-3.5 transition-all ${fields.paymentMethod === "cvs_cod" ? "border-pumpkin-600 bg-pumpkin-50/50 ring-2 ring-pumpkin-600/10" : "border-neutral-200 bg-white hover:border-neutral-300"}`}>
+              <label className={`flex cursor-pointer items-center gap-3 rounded-xl border px-4 py-3.5 transition-all ${isCod ? "border-pumpkin-600 bg-pumpkin-50/50 ring-2 ring-pumpkin-600/10" : "border-neutral-200 bg-white hover:border-neutral-300"}`}>
                 <input
                   type="radio"
                   name="paymentMethod"
-                  checked={fields.paymentMethod === "cvs_cod"}
+                  checked={isCod}
                   disabled={codOverLimit}
                   onChange={() => setFields((prev) => ({ ...prev, paymentMethod: "cvs_cod" }))}
                   className="accent-pumpkin-600 h-4 w-4"

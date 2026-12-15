@@ -12,7 +12,7 @@ createServer((req, res) => {
   if (req.url.includes("category=")) return json(res, 404, { message: "stub" });
   if (req.url.endsWith("/settings")) return json(res, 200, { shopName: "測試", shopTagline: "t", shopEmoji: "x", shopDescription: "d" });
   return json(res, 503, { message: "stub" });
-}).listen(4000);
+}).listen(Number(process.env.E2E_API_PORT ?? 4000));
 createServer((req, res) => {
   seen.other.push(req.headers["x-ssr-key"] ?? null);
   json(res, 200, { name: "轉址後的內容" });
