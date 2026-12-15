@@ -22,7 +22,7 @@
 ## 2. 環境變數（Render）
 | 變數 | 沙箱（staging） | 正式 |
 |---|---|---|
-| `APP_ENV` | `staging` | `production` |
+| `APP_ENV` | `staging` | `production`，**必填**：正式站是 Render 的 Node runtime，不會套用 Dockerfile 的 `NODE_ENV` |
 | `API_BASE_URL`、`WEB_BASE_URL` | staging 的公開 https 網址 | 正式網址 |
 | `PAYMENT_PROVIDER` | `newebpay` | 核准前維持 `ecpay` |
 | `NEWEBPAY_MODE` | `sandbox` | `production` |
