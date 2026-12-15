@@ -21,6 +21,7 @@ test("大量瀏覽時商品頁仍正常，查無商品才顯示不存在", async
     const pages = await Promise.all(Array.from({ length: 20 }, () => request.get("/products/e2e-mug").then((r) => r.text())));
     expect(pages.every((html) => html.includes("測試馬克杯") && !html.includes("商品不存在"))).toBe(true);
   }
+  expect((await page.goto("/categories/no-such-category"))!.status()).toBe(404);
   expect((await page.goto("/products/no-such-product"))!.status()).toBe(404);
   await expect(page.getByRole("heading", { name: "找不到這個頁面" })).toBeVisible();
 });

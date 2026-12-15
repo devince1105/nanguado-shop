@@ -9,7 +9,7 @@ createServer((req, res) => {
   if (status === 302) return json(res, 302, {}, { location: "http://127.0.0.1:4001/steal" });
   if (status) return json(res, status, { message: "stub" });
   if (req.url.endsWith("/categories")) return json(res, 200, [429, 503].map((s) => ({ id: s, slug: `s-${s}`, name: "分類", productCount: 1 })));
-  if (req.url.includes("category=")) return json(res, 200, { items: [], pagination: { page: 1, limit: 12, total: 0, totalPages: 0 } });
+  if (req.url.includes("category=")) return json(res, 404, { message: "stub" });
   if (req.url.endsWith("/settings")) return json(res, 200, { shopName: "測試", shopTagline: "t", shopEmoji: "x", shopDescription: "d" });
   return json(res, 503, { message: "stub" });
 }).listen(4000);
