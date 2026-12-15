@@ -9,14 +9,16 @@ PASS 指程式在測試環境通過，不代表已部署到正式站。
 | 項目 | 狀態 | 依據 |
 |---|---|---|
 | 型別檢查、ESLint、正式版建置 | PASS | CI `verify` |
-| 單元與整合測試 | PASS | 190 項（API 172、前台 18），使用真實 PostgreSQL |
-| 端對端測試 | PASS | 9 項，真實 Chrome：大量瀏覽、購物、選門市、付款通知、貨到付款、後台兩步驟驗證 |
+| 單元與整合測試 | PASS | 197 項（API 179、前台 18），使用真實 PostgreSQL |
+| 端對端測試 | PASS | 23 項，真實 Chrome：大量瀏覽、購物、選門市、付款通知、貨到付款、後台兩步驟驗證 |
 | 登入、Session 撤銷、帳號復原 | PASS | `auth.test.ts` |
 | 權限：會員看不到他人資料、後台路由全數受保護 | PASS | `validation.test.ts` 自動比對所有後台路由 |
 | 付款通知：偽造簽章、竄改金額、重送 | PASS | `payments.test.ts`、`checkout.spec.ts` |
 | 並行：庫存不超賣、付款不重複入帳、驗證碼不重複使用 | PASS | `inventory`、`payments`、`admin-security` 測試 |
 | log 不含個資與金鑰 | PASS | `privacy.test.ts` 檢查實際輸出 |
 | 安全標頭與 CSP | PASS | `shop.spec.ts`；測試期間無 CSP 違規 |
+| 前台金鑰只影響公開讀取額度，且不會外洩 | PASS | [驗證項目](ssr-api-key.md) |
+| migration 順序與內容檢查 | PASS | `migrations.test.ts`；已套用的檔案被修改時拒絕執行 |
 | 套件弱點 | PASS | 正式環境 0；建置工具 5 筆中等風險，見[說明](supply-chain.md) |
 | 金鑰掃描 | PASS | 掃描完整 Git 歷史；已外洩的舊管理員密碼仍在歷史中，見下方 |
 | 容器 | PASS | CI 確認可建置、非 root、缺少設定時拒絕啟動 |

@@ -35,12 +35,16 @@ export function isNotFound(err: unknown) {
 /** 僅伺服器端有值：非 NEXT_PUBLIC_ 變數不會打包進瀏覽器 */
 function serverHeaders(): Record<string, string> {
   const key = typeof window === "undefined" ? process.env.SSR_API_KEY : undefined;
-  return key ? { "x-ssr-key": key } : {};
+  // 未加密的連線不送金鑰（本機除外）
+  const safe = /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:|\/|$))/.test(API_URL);
+  return key && safe ? { "x-ssr-key": key } : {};
 }
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_URL}/api/v1${path}`, {
     cache: "no-store",
+    // 不跟隨轉址，避免金鑰被送到其他網域
+    redirect: "manual",
     ...init,
     headers: { ...serverHeaders(), ...init?.headers },
   });
@@ -75,12 +79,8 @@ export function getProduct(slug: string) {
   return apiFetch<Product>(`/products/${slug}`);
 }
 
-export async function getCategories(): Promise<Category[]> {
-  try {
-    return await apiFetch<Category[]>("/categories");
-  } catch {
-    return [];
-  }
+export function getCategories(): Promise<Category[]> {
+  return apiFetch<Category[]>("/categories");
 }
 
 export function getPage(slug: string) {

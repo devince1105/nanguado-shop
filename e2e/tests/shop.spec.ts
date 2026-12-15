@@ -1,5 +1,5 @@
 import { expect, test } from "./helpers";
-import { BUYER, NEW_ADMIN } from "../env";
+import { BUYER, NEW_ADMIN, SSR_API_KEY } from "../env";
 import { login } from "./helpers";
 
 test("公開頁面可瀏覽且帶有安全標頭", async ({ page }) => {
@@ -21,8 +21,29 @@ test("大量瀏覽時商品頁仍正常，查無商品才顯示不存在", async
     const pages = await Promise.all(Array.from({ length: 20 }, () => request.get("/products/e2e-mug").then((r) => r.text())));
     expect(pages.every((html) => html.includes("測試馬克杯") && !html.includes("商品不存在"))).toBe(true);
   }
-  await page.goto("/products/no-such-product");
-  await expect(page).toHaveTitle(/商品不存在/);
+  expect((await page.goto("/products/no-such-product"))!.status()).toBe(404);
+  await expect(page.getByRole("heading", { name: "找不到這個頁面" })).toBeVisible();
+});
+
+test("前台金鑰不會出現在 HTML、RSC、JS 或 source map", async ({ page, request }) => {
+  const scripts = new Set<string>();
+  page.on("request", (r) => {
+    expect(r.headers()["x-ssr-key"]).toBeUndefined();
+    if (r.url().includes("/_next/")) scripts.add(r.url());
+  });
+  for (const path of ["/", "/products", "/products/e2e-mug", "/categories/e2e", "/pages/privacy", "/checkout", "/admin"]) {
+    const res = (await page.goto(path, { waitUntil: "networkidle" }))!;
+    const rsc = await request.get(path, { headers: { RSC: "1" } });
+    for (const text of [await res.text(), await rsc.text(), JSON.stringify(rsc.headers())]) {
+      expect(text.includes(SSR_API_KEY), path).toBe(false);
+      expect(/SSR_API_KEY|x-ssr-key/.test(text), path).toBe(false);
+    }
+  }
+  expect(scripts.size).toBeGreaterThan(5);
+  for (const url of scripts) {
+    expect((await (await request.get(url)).text()).includes(SSR_API_KEY), url).toBe(false);
+    if (new URL(url).pathname.endsWith(".js")) expect((await request.get(`${url.split("?")[0]}.map`)).status(), url).toBe(404);
+  }
 });
 
 test("登入後不會被導向外部網站", async ({ page }) => {

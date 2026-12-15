@@ -1,5 +1,6 @@
 import { Controller, Get, Param, Query } from "@nestjs/common";
 import { ApiTags } from "@nestjs/swagger";
+import { StorefrontRead } from "../auth/ip-throttler.guard";
 import {
   ProductsService,
   type ListProductsQuery,
@@ -10,6 +11,7 @@ import {
 export class ProductsController {
   constructor(private readonly productsService: ProductsService) {}
 
+  @StorefrontRead()
   @Get()
   list(
     @Query("category") category?: string,
@@ -27,6 +29,7 @@ export class ProductsController {
     });
   }
 
+  @StorefrontRead()
   @Get(":slug")
   getBySlug(@Param("slug") slug: string) {
     return this.productsService.getBySlug(slug);

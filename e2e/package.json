@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "lint": "tsc --noEmit",
-    "e2e": "tsx prepare.ts && playwright test"
+    "e2e": "tsx prepare.ts && playwright test && playwright test --config api-errors.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",

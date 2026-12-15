@@ -21,7 +21,7 @@ async function FeaturedProducts() {
 }
 
 async function CategoryCards() {
-  const categories = await getCategories();
+  const categories = await getCategories().catch(() => []);
   return (
     <div className="grid grid-cols-3 gap-1 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8">
       {categories.map((category) => {

@@ -1,3 +1,4 @@
+import { notFound } from "next/navigation";
 import { getCategories, getProducts } from "@/lib/api";
 import { Breadcrumbs, type Crumb } from "./Breadcrumbs";
 import { CategorySidebar } from "./CategorySidebar";
@@ -30,6 +31,7 @@ export async function ProductListing({
   const currentCategory = categorySlug
     ? categories.find((c) => c.slug === categorySlug)
     : undefined;
+  if (categorySlug && !currentCategory) notFound();
 
   const crumbs: Crumb[] = [
     { label: "首頁", href: "/" },

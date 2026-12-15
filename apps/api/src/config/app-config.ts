@@ -34,8 +34,8 @@ export type AppConfig = {
   /** CORS 白名單 */
   webOrigins: string[];
   clientIpHeader: string | null;
-  /** 前台伺服器讀取公開資料時的識別金鑰；未設定則與一般訪客同額度 */
-  ssrApiKey: string | null;
+  /** 前台伺服器讀取公開資料時的識別金鑰；未設定則與一般訪客同額度。輪替期間可同時接受新舊兩把 */
+  ssrApiKeys: string[];
   ecpay: Record<ServiceKind, ServiceConfig>;
   /** 超商物流寄件人；沙箱固定使用假資料 */
   logisticsSender: { name: string; phone: string };
@@ -224,8 +224,16 @@ export function loadConfig(env: Env = process.env): AppConfig {
   // 預設金流不可用時不會自動改用另一家，線上付款直接停用
   if (paymentProvider === "newebpay" && !newebpay.enabled) warnings.push(`線上付款已停用：${newebpay.reason}`);
 
-  const ssrApiKey = read(env, "SSR_API_KEY") ?? null;
-  if (ssrApiKey && ssrApiKey.length < 32) errors.push("SSR_API_KEY 至少需 32 字元的亂數");
+  const ssrApiKeys = read(env, "SSR_API_KEY")?.split(",").map((k) => k.trim()).filter(Boolean) ?? [];
+  if (ssrApiKeys.length > 2 || ssrApiKeys.some((k) => k.length < 32 || new Set(k).size < 10 || k === jwtSecret)) {
+    errors.push("SSR_API_KEY 須為 32 字元以上的獨立亂數，輪替時最多以逗號並列兩把");
+  }
+
+  // 這類標頭會保留使用者自行填寫的內容，不能當作真實 IP
+  const clientIpHeader = read(env, "CLIENT_IP_HEADER")?.toLowerCase() ?? null;
+  if (clientIpHeader && ["x-forwarded-for", "forwarded", "x-client-ip", "client-ip"].includes(clientIpHeader)) {
+    errors.push("CLIENT_IP_HEADER 必須是由最外層代理覆寫的標頭（例如 cf-connecting-ip）");
+  }
 
   const orderLimits = {
     perHour: positiveInt(env, "ORDER_MAX_PER_HOUR", 20, errors),
@@ -240,8 +248,8 @@ export function loadConfig(env: Env = process.env): AppConfig {
     apiBaseUrl,
     webBaseUrl: webOrigins[0],
     webOrigins,
-    clientIpHeader: read(env, "CLIENT_IP_HEADER")?.toLowerCase() ?? null,
-    ssrApiKey,
+    clientIpHeader,
+    ssrApiKeys,
     ecpay,
     logisticsSender,
     paymentProvider,
