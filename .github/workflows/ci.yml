@@ -94,7 +94,6 @@ jobs:
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
-      - run: pnpm --filter @repo/web cf:test
       - run: pnpm --filter @repo/web cf:build
       # 同一套測試改在 Cloudflare Workers 執行環境（workerd）上執行，不需要 Cloudflare 帳號
       - run: pnpm run e2e
