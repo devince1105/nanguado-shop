@@ -70,6 +70,7 @@ PASS 指程式在測試環境通過，不代表已部署到正式站。
 | 查詢限制與恢復 | PASS | [機制](../adr/0004-newebpay.md)；已以 3 個獨立程序驗證 |
 | 隱私權政策、退換貨條款 | BLOCKED | 須由專業人士審閱 |
 | 藍新正式商店與付款工具核准 | BLOCKED | 申請中 |
+| `api.shop.nanguado.com` 生效並更新 `API_BASE_URL` | BLOCKED | 名稱已決定；[DNS 變更](../adr/0005-api-domain.md)待 owner 核准 |
 | 正式金鑰由 owner 設定 | BLOCKED | 不可早於核准 |
 | 正式收款開關關閉 | PASS | 預設關閉；測試確認缺任一條件即停用 |
 

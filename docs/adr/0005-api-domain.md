@@ -1,12 +1,14 @@
 # ADR 0005：API 網域
 
-狀態：**建議，待 owner 核准**（2026-12-15）。本文只評估，沒有修改 DNS 或部署。
+狀態：**網域名稱已由 owner 決定**（2026-12-15）。DNS 與部署尚未變更，執行前須另行核准。
 
 ## 問題
 藍新的通知網址目前是 `nanguado-shop-api.onrender.com`。每筆交易送出時就固定了通知網址，日後換主機時，未完成的交易仍會通知舊網址。
 
-## 建議
-**採用 `api.shop.nanguado.com`，並在正式啟用藍新之前完成。** 這樣第一筆正式交易就使用自己的網域，日後換主機不必處理舊網址。
+## 決定
+**採用 `api.shop.nanguado.com`。** `nanguado.com` 之後會有其他網站，API 放在所屬網站之下才不會混淆；其他網站可沿用 `api.<網站>.nanguado.com`。
+
+建議在正式啟用藍新之前完成設定。這樣第一筆正式交易就使用自己的網域，日後換主機不必處理舊網址。
 
 | 條件 | 評估 |
 |---|---|
@@ -17,7 +19,9 @@
 | 前台 | 登入用 `Authorization` 標頭，不受 cookie 網域影響；需更新 `NEXT_PUBLIC_API_URL` 並重新建置 |
 | 綠界 | 付款與物流通知同樣由 `API_BASE_URL` 產生，一併切換 |
 
-`api.nanguado.com` 也可行，且只有一層子網域，日後可直接使用免費憑證與 proxy。若 owner 沒有命名偏好，這個較有彈性。
+不採用 `api.nanguado.com`：只有一層子網域，憑證設定較簡單，但看不出屬於哪個網站。
+
+代價：在 Render 階段須維持 **DNS only**，API 不經過 Cloudflare 的 WAF 與 DDoS 防護；需要時再評估進階憑證的費用。
 
 來源：[Render 自訂網域](https://render.com/docs/custom-domains)、[Render 與 Cloudflare](https://render.com/docs/configure-cloudflare-dns)、[Workers Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)。
 
