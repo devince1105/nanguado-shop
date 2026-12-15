@@ -1,8 +1,9 @@
-import { Body, Controller, Get, Header, HttpCode, Inject, NotFoundException, Param, ParseUUIDPipe, Post, Res, UseGuards, ConflictException } from "@nestjs/common";
+import { Body, Controller, Get, Header, HttpCode, Inject, NotFoundException, Param, ParseUUIDPipe, Post, Query, Res, UseGuards, ConflictException } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { SkipThrottle } from "@nestjs/throttler";
 import { getDb, orderJobs, orders, paymentAttempts, paymentEvents, refunds } from "@repo/db";
-import { IsBoolean, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from "class-validator";
+import { IsBoolean, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, IsIn } from "class-validator";
+import { Type } from "class-transformer";
 import { desc, eq, inArray, isNotNull } from "drizzle-orm";
 import type { Response } from "express";
 import { AdminGuard, RequireRecentMfa } from "../auth/admin.guard";
@@ -10,6 +11,7 @@ import { CurrentUser } from "../auth/current-user.decorator";
 import { APP_CONFIG, type AppConfig } from "../config/app-config";
 import { EcpayLogisticsService } from "../ecpay/ecpay-logistics.service";
 import { OrderJobsService } from "./order-jobs.service";
+import { PAYMENT_VIEWS, PaymentReportService } from "./payment-report.service";
 import { PaymentTransactionService } from "./payment-transaction.service";
 import { REVIEW_REASONS, TradeUnknownError } from "./payment.types";
 import { RefundService } from "./refund.service";
@@ -24,6 +26,14 @@ class RefundDto {
 class ResolveRefundDto {
   @IsBoolean() succeeded!: boolean;
   @IsOptional() @IsString() @MaxLength(64) providerRef?: string;
+}
+
+class PaymentListQuery {
+  @IsOptional() @IsIn(PAYMENT_VIEWS) view?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100_000) page?: number;
+}
+class PaymentSummaryQuery {
+  @Matches(/^20\d{2}-(0[1-9]|1[0-2])$/) month!: string;
 }
 
 @ApiTags("Payments")
@@ -86,7 +96,19 @@ export class AdminPaymentsController {
     private readonly payments: PaymentTransactionService,
     private readonly refundService: RefundService,
     private readonly jobs: OrderJobsService,
+    private readonly report: PaymentReportService,
   ) {}
+
+  /** 付款對帳列表 */
+  @Get("payments")
+  list(@Query() query: PaymentListQuery) {
+    return this.report.list(query);
+  }
+
+  @Get("payments/summary")
+  summary(@Query() query: PaymentSummaryQuery) {
+    return this.report.summary(query.month);
+  }
 
   /** 需要人工處理的訂單 */
   @Get("payment-reviews")
@@ -125,6 +147,13 @@ export class AdminPaymentsController {
       if (err instanceof TradeUnknownError) throw new ConflictException(`結果不明：${err.message}`);
       throw err;
     }
+  }
+
+  /** 商店未開啟自動請款時，由管理員請款 */
+  @Post("payments/:attemptId/capture")
+  @RequireRecentMfa()
+  capture(@Param("attemptId", ParseUUIDPipe) attemptId: string) {
+    return this.refundService.capture(attemptId);
   }
 
   @Post("orders/:id/refunds")

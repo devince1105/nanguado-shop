@@ -18,6 +18,7 @@ import type {
   Page,
   SiteSettings,
   Banner,
+  PaymentSettlement,
 } from "./types";
 
 /** 後台 API 皆需 Bearer token（role=admin） */
@@ -411,13 +412,15 @@ export type OrderPaymentDetail = {
     providerTradeNo: string | null;
     amount: number | null;
     refundedAmount: number;
-    status: "created" | "failed" | "paid" | "exception";
+    status: "created" | "failed" | "expired" | "paid" | "exception";
+    settlement: PaymentSettlement | null;
   }[];
   refunds: {
     id: string;
     amount: number;
-    status: "processing" | "succeeded" | "failed" | "unknown" | "manual_required";
+    status: "processing" | "submitted" | "succeeded" | "failed" | "unknown" | "manual_required";
     reason: string | null;
+    note: string | null;
   }[];
   jobs: { id: string; type: string; status: string; attempts: number; lastError: string | null }[];
 };
@@ -437,5 +440,26 @@ export const requestRefund = (
 ) => post<OrderPaymentDetail["refunds"][number]>(`/orders/${orderId}/refunds`, token, body);
 export const resolveRefund = (token: string, refundId: string, succeeded: boolean) =>
   post(`/refunds/${refundId}/resolve`, token, { succeeded });
+export const syncRefund = (token: string, refundId: string) => post(`/refunds/${refundId}/sync`, token);
+export const capturePayment = (token: string, attemptId: string) => post<{ state: string; note?: string }>(`/payments/${attemptId}/capture`, token);
+
+export type PaymentRow = OrderPaymentDetail["attempts"][number] & {
+  orderId: string;
+  methodLabel: string;
+  paidAt: string | null;
+  createdAt: string;
+  orderStatus: string;
+  reviewReason: string | null;
+  refundOpen: boolean;
+  mismatch: boolean;
+};
+export type PaymentSummary = {
+  month: string;
+  attention: number;
+  providers: { provider: string; mode: string | null; count: number; received: number; refunded: number; awaitingCapture: number; fundDue: number; fundUnknown: number }[];
+};
+export const getPayments = (token: string, view: string, page: number) =>
+  adminFetch<{ items: PaymentRow[]; pagination: { totalPages: number } }>(`/payments?view=${view}&page=${page}`, token);
+export const getPaymentSummary = (token: string, month: string) => adminFetch<PaymentSummary>(`/payments/summary?month=${month}`, token);
 export const resolveReview = (token: string, orderId: string) => post(`/orders/${orderId}/review/resolve`, token);
 export const retryJob = (token: string, jobId: string) => post(`/jobs/${jobId}/retry`, token);

@@ -8,8 +8,10 @@ import {
   resolveRefund,
   resolveReview,
   retryJob,
+  syncRefund,
   type OrderPaymentDetail,
 } from "@/lib/admin-api";
+import { ATTEMPT, captureText, fundText, PROVIDER } from "@/lib/admin-payments";
 import { formatPrice } from "@/lib/api";
 import { useToastStore } from "@/lib/store/toast";
 import type { Order } from "@/lib/types";
@@ -25,10 +27,9 @@ const REVIEW: Record<string, string> = {
   cod_collected_after_cancel: "已取消的貨到付款訂單仍被取件付款",
   job_failed: "發票、物流或通知作業失敗，請於下方重試",
 };
-const PROVIDER: Record<string, string> = { ecpay: "綠界", newebpay: "藍新", cod: "貨到付款" };
-const ATTEMPT: Record<string, string> = { created: "未付款", failed: "失敗", paid: "已付款", exception: "異常" };
 const REFUND: Record<string, string> = {
   processing: "處理中",
+  submitted: "已受理，等待銀行完成",
   succeeded: "已退款",
   failed: "失敗",
   unknown: "結果不明，請至金流商後台確認",
@@ -47,12 +48,13 @@ export function OrderPayments({ order, token, onChanged }: { order: Order; token
   }, [token, order.id]);
   useEffect(() => void load(), [load]);
 
-  async function run(action: (token: string) => Promise<unknown>, done: string) {
+  async function run<T>(action: (token: string) => Promise<T>, done: string | ((result: T) => [string, "success" | "error"])) {
     if (!token || busy) return;
     setBusy(true);
     try {
-      await action(token);
-      showToast(done, "success");
+      const result = await action(token);
+      if (typeof done === "string") showToast(done, "success");
+      else showToast(...done(result));
       await load();
       onChanged();
     } catch (err) {
@@ -68,7 +70,9 @@ export function OrderPayments({ order, token, onChanged }: { order: Order; token
     if (!Number.isInteger(amount) || amount < 1) return;
     if (!confirm(`確定要對付款 ${attempt.merchantTradeNo} 申請退款 NT$${amount}？`)) return;
     const idempotencyKey = crypto.randomUUID();
-    void run((t) => requestRefund(t, order.id, { attemptId: attempt.id, amount, idempotencyKey }), "已建立退款");
+    void run((t) => requestRefund(t, order.id, { attemptId: attempt.id, amount, idempotencyKey }), (r) =>
+      r.status === "failed" ? [r.note ?? "退款沒有成功", "error"] : [`退款：${REFUND[r.status]}`, "success"],
+    );
   }
 
   return (
@@ -96,8 +100,10 @@ export function OrderPayments({ order, token, onChanged }: { order: Order; token
                   {PROVIDER[a.provider] ?? a.provider}
                   {a.mode === "sandbox" && "（測試）"}・{a.provider === "cod" ? "取貨付款" : ATTEMPT[a.status]}・{formatPrice(a.amount ?? 0)}
                   {a.refundedAmount > 0 && `・已退 ${formatPrice(a.refundedAmount)}`}
+                  {a.status === "paid" && a.settlement && `・${captureText(a.settlement)}・撥款 ${fundText(a.settlement)}`}
                 </span>
-                {a.provider !== "cod" && a.status !== "paid" && (
+                {a.providerTradeNo && <span className="font-mono text-xs text-neutral-500">金流序號 {a.providerTradeNo}</span>}
+                {a.provider !== "cod" && (
                   <button disabled={busy} className={button} onClick={() => run((t) => reconcilePayment(t, a.id), "查詢完成")}>
                     查詢付款結果
                   </button>
@@ -113,8 +119,14 @@ export function OrderPayments({ order, token, onChanged }: { order: Order; token
               <li key={r.id} className="flex flex-wrap items-center gap-2 text-neutral-700">
                 <span>
                   退款 {formatPrice(r.amount)}・{REFUND[r.status]}
+                  {r.note && `（${r.note}）`}
                 </span>
-                {["unknown", "manual_required"].includes(r.status) && (
+                {["submitted", "unknown"].includes(r.status) && (
+                  <button disabled={busy} className={button} onClick={() => run((t) => syncRefund(t, r.id), "已查詢退款進度")}>
+                    查詢進度
+                  </button>
+                )}
+                {["submitted", "unknown", "manual_required"].includes(r.status) && (
                   <>
                     <button disabled={busy} className={button} onClick={() => confirm("已在金流商後台確認退款成功？") && run((t) => resolveRefund(t, r.id, true), "已登錄退款")}>
                       登錄成功

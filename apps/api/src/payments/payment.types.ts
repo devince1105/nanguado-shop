@@ -49,6 +49,8 @@ export interface PaymentProvider {
   parseCallback(payload: Record<string, unknown>): TradeResult | null;
   queryTrade(attempt: PaymentAttempt): Promise<TradeResult>;
   refund(attempt: PaymentAttempt, amount: number, idempotencyKey: string): Promise<RefundOutcome>;
+  /** 信用卡請款；供應商自動請款或不支援時省略 */
+  capture?(attempt: PaymentAttempt): Promise<RefundOutcome>;
   /** 回覆金流商的內容 */
   readonly ack: { ok: string; rejected: string };
 }

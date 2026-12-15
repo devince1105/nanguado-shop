@@ -282,6 +282,15 @@ export class NewebpayProvider implements PaymentProvider {
     return this.act("/API/CreditCard/Cancel", attempt, amount, { Version: "1.0" }, "succeeded");
   }
 
+  /** 全額請款；僅在藍新顯示「未請款」時送出 */
+  async capture(attempt: PaymentAttempt): Promise<RefundOutcome> {
+    if (!this.cfg.refundApi || !methodInfo(attempt.method).cardRefund || attempt.status !== "paid") return { state: "manual_required" };
+    const trade = await this.queryTrade(attempt).catch(() => null);
+    if (!trade) return { state: "failed", note: "無法確認請款狀態，尚未送出請款，請稍後再試" };
+    if (trade.state !== "paid" || trade.settlement?.capture !== "none") return { state: "failed", note: "藍新顯示此交易不需請款，尚未送出" };
+    return this.act("/API/CreditCard/Close", attempt, attempt.amount!, { Version: "1.1", CloseType: "1" }, "submitted");
+  }
+
   private async act(path: string, attempt: PaymentAttempt, amount: number, extra: Record<string, string>, accepted: "succeeded" | "submitted"): Promise<RefundOutcome> {
     const cfg = this.cfg;
     const byTradeNo = Boolean(attempt.providerTradeNo);
