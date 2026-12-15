@@ -27,6 +27,11 @@ type AuthState = {
   initAuth: () => Promise<void>;
 };
 
+/** 本機只快取顯示所需的欄位；電話與地址每次由 API 取得，不留在瀏覽器 */
+function cacheUser({ id, email, name, role }: User) {
+  window.localStorage.setItem("nanguado-user", JSON.stringify({ id, email, name, role }));
+}
+
 export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   token: null,
@@ -48,7 +53,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
       const { token, user } = body as { token: string; user: User };
       window.localStorage.setItem("nanguado-token", token);
-      window.localStorage.setItem("nanguado-user", JSON.stringify(user));
+      cacheUser(user);
       set({ token, user });
 
       // 登入後重新獲取購物車（不因購物車失敗影響登入）
@@ -80,7 +85,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
       const { token, user } = body as { token: string; user: User };
       window.localStorage.setItem("nanguado-token", token);
-      window.localStorage.setItem("nanguado-user", JSON.stringify(user));
+      cacheUser(user);
       set({ token, user });
 
       try {
@@ -111,7 +116,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
       const { token, user } = body as { token: string; user: User };
       window.localStorage.setItem("nanguado-token", token);
-      window.localStorage.setItem("nanguado-user", JSON.stringify(user));
+      cacheUser(user);
       set({ token, user });
 
       // 註冊後重新獲取購物車（會因為 user 綁定而升級，不因購物車失敗影響註冊）
@@ -145,7 +150,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         throw new Error(body?.message ?? "更新個人資訊失敗");
       }
 
-      window.localStorage.setItem("nanguado-user", JSON.stringify(body));
+      cacheUser(body);
       set({ user: body });
       return body as User;
     } finally {
@@ -189,7 +194,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         if (res.ok) {
           const user = await res.json();
           set({ user });
-          window.localStorage.setItem("nanguado-user", JSON.stringify(user));
+          cacheUser(user);
         } else if (res.status === 401) {
           // Token 已失效
           window.localStorage.removeItem("nanguado-token");

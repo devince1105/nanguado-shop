@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
+import { safeRedirect } from "@/lib/safe-redirect";
 import { useAuthStore } from "@/lib/store/auth";
 import { useToastStore } from "@/lib/store/toast";
 
@@ -39,7 +40,7 @@ export function GoogleSignInButton({
         try {
           await googleLogin(response.credential);
           showToast("登入成功！");
-          router.push(redirectUrl);
+          router.push(safeRedirect(redirectUrl));
         } catch (err) {
           showToast(
             err instanceof Error ? err.message : "Google 登入失敗",
