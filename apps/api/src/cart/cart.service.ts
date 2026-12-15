@@ -227,7 +227,7 @@ export class CartService {
     const db = getDb();
 
     // 1. 取得或建立會員購物車
-    let userCart = await db.query.carts.findFirst({
+    const userCart = await db.query.carts.findFirst({
       where: eq(carts.userId, userId),
     });
     if (!userCart) {

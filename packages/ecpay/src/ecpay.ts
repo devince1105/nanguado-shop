@@ -7,15 +7,18 @@ export interface EcpayConfig {
 
 /**
  * 綠界科技 CheckMacValue 簽章工具（自 nanguado-studio 已驗證版本複製）。
- * 預設使用綠界官方測試環境金鑰。
+ * 金鑰一律由呼叫端明確提供，不內建任何預設值（避免正式環境誤用公開測試金鑰）。
  */
 export class EcpayService {
   private readonly hashKey: string;
   private readonly hashIV: string;
 
-  constructor(config?: Partial<EcpayConfig>) {
-    this.hashKey = config?.hashKey ?? "5294y06JbISpM5x9";
-    this.hashIV = config?.hashIV ?? "v77hoKGq4kWxNNIS";
+  constructor(config: EcpayConfig) {
+    if (!config?.hashKey || !config?.hashIV) {
+      throw new Error("EcpayService 缺少 hashKey / hashIV");
+    }
+    this.hashKey = config.hashKey;
+    this.hashIV = config.hashIV;
   }
 
   /**
@@ -52,10 +55,17 @@ export class EcpayService {
   }
 
   /** 反向驗證綠界回傳資料的 CheckMacValue 是否正確 */
-  verifyCheckMacValue(payload: Record<string, any>): boolean {
-    const received = payload.CheckMacValue;
-    if (!received) return false;
-    return this.generateCheckMacValue(payload) === received;
+  verifyCheckMacValue(
+    payload: Record<string, unknown>,
+    hashType: "sha256" | "md5" = "sha256",
+  ): boolean {
+    const received = payload?.CheckMacValue;
+    if (typeof received !== "string" || !received) return false;
+    // 綠界欄位皆為純字串；巢狀物件 / 陣列（重複參數）一律視為不可信
+    if (Object.values(payload).some((v) => typeof v !== "string")) return false;
+    const expected = Buffer.from(this.generateCheckMacValue(payload, hashType));
+    const actual = Buffer.from(received.toUpperCase());
+    return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
   }
 
   /**

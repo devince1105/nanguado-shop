@@ -338,6 +338,10 @@ export class EcpayController {
         with: { items: true },
       });
       if (!order) return;
+      if (!this.invoiceService.enabled) {
+        await this.sendPaidEmail(order);
+        return;
+      }
 
       const result = await this.invoiceService.issueInvoice(order, order.items);
       if (result.success && result.invoiceNo) {

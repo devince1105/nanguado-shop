@@ -2,7 +2,6 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import React, { useEffect, useState } from "react";
 import { useAuthStore } from "@/lib/store/auth";
 import { API_URL, formatPrice } from "@/lib/api";
@@ -18,7 +17,6 @@ const STATUS_LABELS: Record<string, { text: string; className: string }> = {
 };
 
 export default function MemberOrdersPage() {
-  const router = useRouter();
   const token = useAuthStore((s) => s.token);
   const user = useAuthStore((s) => s.user);
   const showToast = useToastStore((s) => s.show);

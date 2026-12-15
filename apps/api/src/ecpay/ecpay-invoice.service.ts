@@ -1,4 +1,5 @@
-import { Injectable, Logger } from "@nestjs/common";
+import { Inject, Injectable, Logger } from "@nestjs/common";
+import { APP_CONFIG, type AppConfig } from "../config/app-config";
 import { EcpayService } from "@repo/ecpay";
 import type { Order, OrderItem } from "@repo/db";
 
@@ -14,21 +15,21 @@ export interface EcpaysInvoiceResult {
 export class EcpayInvoiceService {
   private readonly logger = new Logger(EcpayInvoiceService.name);
 
-  // 使用電子發票專用金鑰進行初始化
-  private getEcpayInvoiceService(): EcpayService {
-    return new EcpayService({
-      hashKey: process.env.ECPAY_INVOICE_HASH_KEY ?? "ejCk326UnaZWKisg",
-      hashIV: process.env.ECPAY_INVOICE_HASH_IV ?? "q9jcZX8Ib9LM8wYk",
-    });
+  constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {}
+
+  get enabled() {
+    return this.config.ecpay.invoice.enabled;
   }
 
   /**
    * 呼叫綠界 API 開立電子發票 (新版 JSON + AES-128-CBC 協定)
    */
   async issueInvoice(order: Order, items: OrderItem[]): Promise<EcpaysInvoiceResult> {
-    const merchantId = process.env.ECPAY_INVOICE_MERCHANT_ID ?? "2000132";
-    const apiUrl = "https://einvoice-stage.ecpay.com.tw/B2CInvoice/Issue";
-    const ecpay = this.getEcpayInvoiceService();
+    const cfg = this.config.ecpay.invoice;
+    if (!cfg.enabled) return { success: false, rtnCode: 0, message: "電子發票未啟用" };
+    const { merchantId } = cfg;
+    const apiUrl = `${cfg.baseUrl}/B2CInvoice/Issue`;
+    const ecpay = new EcpayService(cfg);
 
     // 格式化品項明細 (新版 JSON 規格：Items 為物件陣列)
     const invoiceItems: any[] = [];
@@ -170,9 +171,11 @@ export class EcpayInvoiceService {
    * 呼叫綠界 API 作廢電子發票 (新版 JSON + AES-128-CBC 協定)
    */
   async voidInvoice(invoiceNo: string, invoiceDate: string, reason = "交易取消退貨"): Promise<EcpaysInvoiceResult> {
-    const merchantId = process.env.ECPAY_INVOICE_MERCHANT_ID ?? "2000132";
-    const apiUrl = "https://einvoice-stage.ecpay.com.tw/B2CInvoice/Invalid";
-    const ecpay = this.getEcpayInvoiceService();
+    const cfg = this.config.ecpay.invoice;
+    if (!cfg.enabled) return { success: false, rtnCode: 0, message: "電子發票未啟用" };
+    const { merchantId } = cfg;
+    const apiUrl = `${cfg.baseUrl}/B2CInvoice/Invalid`;
+    const ecpay = new EcpayService(cfg);
 
     // Data 內層參數 (InvoiceDate 需格式化為 YYYY-MM-DD)
     const dataPayload = {

@@ -17,17 +17,17 @@ pnpm install
 ```bash
 cp .env.example .env
 ```
-本專案已預設配置官方的綠界金流測試商戶金鑰 (MerchantID: `2000132`)。
+開發環境未填綠界金鑰時會使用綠界官方公開測試商店；正式環境缺少金鑰則停用付款。
 
 ### 3. 同步資料庫與寫入初始資料
 ```bash
-# 同步 Drizzle Schema 到 Neon PostgreSQL 資料庫
-pnpm --filter @repo/db run push
+# 套用資料庫 migration（遠端資料庫需另加 CONFIRM_DB_HOST，見 docs/security/README.md）
+pnpm --filter @repo/db run migrate
 
 # 寫入預設商品與分類資料
 pnpm --filter @repo/db run seed
 
-# 建立管理員帳號（帳密由 .env 的 ADMIN_EMAIL / ADMIN_PASSWORD 指定，請務必設定強密碼）
+# 建立管理員帳號（帳密由 .env 的 ADMIN_EMAIL / ADMIN_PASSWORD 指定，沒有預設值，密碼至少 14 字元）
 pnpm --filter @repo/db run seed:admin
 ```
 
@@ -46,7 +46,8 @@ pnpm dev
 
 ```bash
 # 一鍵啟動 前端、後端 與 PostgreSQL 資料庫的容器環境
-docker-compose up --build
+# 需先在 .env 設定 LOCAL_DB_PASSWORD
+docker compose up --build
 ```
 運行成功後，即可在本地測試完整的容器化生產環境。
 
@@ -87,7 +88,9 @@ API_BASE_URL=https://glorious-bears-jump.loca.lt
 
 ## 🤖 生產部署與 CI/CD (GitHub Actions)
 
-專案可選配 GitHub Actions 自動化管線。當代碼併入 `main` 分支時：
+`.github/workflows/ci.yml` 會在每個 PR 執行建置、型別檢查、ESLint、測試、套件掃描與機密掃描。
+
+⚠️ 併入 `main` 會直接部署正式站，合併前請先完成 PR 列出的資料庫遷移與環境變數。以下為可選配項目：
 1.  **自動建置與測試**（Linter & TypeScript 檢查）。
 2.  **Docker 映像檔封裝**並推送至 Docker Registry（如 GitHub Packages 或 Docker Hub）。
 3.  **自動發布**至雲端服務（如 AWS ECS、GCP Cloud Run 或 Render）。

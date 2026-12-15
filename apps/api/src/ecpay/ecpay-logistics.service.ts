@@ -1,4 +1,5 @@
-import { Injectable, BadRequestException } from "@nestjs/common";
+import { BadRequestException, Inject, Injectable, ServiceUnavailableException } from "@nestjs/common";
+import { APP_CONFIG, type AppConfig } from "../config/app-config";
 import { EcpayService } from "@repo/ecpay";
 import type { Order, OrderItem } from "@repo/db";
 
@@ -13,21 +14,47 @@ function formatTradeDate(date: Date): string {
 
 @Injectable()
 export class EcpayLogisticsService {
-  private readonly ecpay = new EcpayService({
-    hashKey: process.env.ECPAY_LOGISTICS_HASH_KEY ?? "XBERn1YOvpM9nfZc",
-    hashIV: process.env.ECPAY_LOGISTICS_HASH_IV ?? "h1ONHk4P4yqbl5LK",
-  });
+  constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {}
+
+  private get service() {
+    const cfg = this.config.ecpay.logistics;
+    if (!cfg.enabled) throw new ServiceUnavailableException("超商取貨目前暫停服務");
+    return { ...cfg, ecpay: new EcpayService(cfg) };
+  }
+  get enabled() {
+    return this.config.ecpay.logistics.enabled;
+  }
+
+  /** 前台開啟超商電子地圖所需的表單；端點與商店代號依環境決定，不寫死在前端 */
+  buildStoreMapForm(subType: string, isCollection: boolean) {
+    const { merchantId, baseUrl } = this.service;
+    return {
+      action: `${baseUrl}/Express/map`,
+      params: {
+        MerchantID: merchantId,
+        LogisticsType: "CVS",
+        LogisticsSubType: subType,
+        IsCollection: isCollection ? "Y" : "N",
+        ServerReplyURL: `${this.config.apiBaseUrl}/api/v1/ecpay/logistics-map-callback`,
+        ExtraData: "",
+      },
+    };
+  }
 
   async createLogisticsOrder(
     order: Order,
     items: OrderItem[],
     isCollection: "Y" | "N",
   ): Promise<{ logisticsId: string; logisticsNo: string; logisticsValidationNo: string }> {
-    const merchantId = process.env.ECPAY_LOGISTICS_MERCHANT_ID ?? "2000933";
-    const action =
-      process.env.ECPAY_LOGISTICS_ACTION_URL ??
-      "https://logistics-stage.ecpay.com.tw/Express/Create";
-    const apiBase = process.env.API_BASE_URL ?? "http://localhost:4000";
+    const { merchantId, baseUrl, ecpay } = this.service;
+    const action = `${baseUrl}/Express/Create`;
+    const apiBase = this.config.apiBaseUrl;
+    // 寄件人資料屬個資，由環境變數提供，不寫在公開程式碼
+    const senderName = process.env.LOGISTICS_SENDER_NAME?.trim();
+    const senderPhone = process.env.LOGISTICS_SENDER_PHONE?.trim();
+    if (!senderName || !senderPhone) {
+      throw new ServiceUnavailableException("超商取貨目前暫停服務");
+    }
 
     const params: Record<string, string> = {
       MerchantID: merchantId,
@@ -48,8 +75,8 @@ export class EcpayLogisticsService {
           .slice(0, 50) || "商品",
       CollectionAmount: isCollection === "Y" ? String(order.totalAmount) : "0",
       IsCollection: isCollection,
-      SenderName: "南瓜多",
-      SenderCellPhone: "0988631458",
+      SenderName: senderName,
+      SenderCellPhone: senderPhone,
       ReceiverName: order.recipientName.trim().slice(0, 10),
       ReceiverCellPhone: order.recipientPhone.trim(),
       ReceiverEmail: order.recipientEmail.trim(),
@@ -58,9 +85,7 @@ export class EcpayLogisticsService {
     };
 
     // 綠界物流建單 CheckMacValue 使用 MD5 簽章
-    params.CheckMacValue = this.ecpay.generateCheckMacValue(params, "md5");
-
-    console.log("📡 送出綠界物流建立請求：", JSON.stringify(params));
+    params.CheckMacValue = ecpay.generateCheckMacValue(params, "md5");
 
     const response = await fetch(action, {
       method: "POST",
@@ -73,7 +98,6 @@ export class EcpayLogisticsService {
     }
 
     const text = await response.text();
-    console.log("📥 綠界物流回傳結果：", text);
 
     const parts = text.split("|");
     const status = parts[0];
@@ -91,7 +115,7 @@ export class EcpayLogisticsService {
     const logisticsValidationNo = resParams.get("CVSValidationNo") || "";
 
     if (!logisticsId || !logisticsNo) {
-      throw new Error(`綠界物流回傳資料解析失敗，缺少關鍵欄位：${queryStr}`);
+      throw new Error(`綠界物流回傳資料解析失敗，缺少關鍵欄位`);
     }
 
     return { logisticsId, logisticsNo, logisticsValidationNo };
@@ -99,8 +123,6 @@ export class EcpayLogisticsService {
 
   /** 驗證綠界物流 Webhook 的 CheckMacValue（使用 MD5 簽章） */
   verifyCallback(payload: Record<string, any>): boolean {
-    const received = payload.CheckMacValue;
-    if (!received) return false;
-    return this.ecpay.generateCheckMacValue(payload, "md5") === received;
+    return this.enabled && this.service.ecpay.verifyCheckMacValue(payload, "md5");
   }
 }

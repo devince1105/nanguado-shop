@@ -18,16 +18,6 @@ function formatSize(bytes: number) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleString("zh-TW", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
 const ALL = "";
 const NONE = "__none__";
 
@@ -288,7 +278,7 @@ export default function AdminMediaPage() {
                 onClick={() => setEditing(m)}
                 className="group relative aspect-square overflow-hidden border border-neutral-200 bg-neutral-100 text-left"
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
+                { }
                 <img
                   src={m.url}
                   alt={m.alt ?? m.filename}
@@ -326,7 +316,7 @@ export default function AdminMediaPage() {
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-3">
                           <div className="h-11 w-11 shrink-0 overflow-hidden border border-neutral-200 bg-neutral-100">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            { }
                             <img
                               src={m.url}
                               alt={m.alt ?? m.filename}
@@ -505,7 +495,7 @@ function EditMediaModal({
       >
         <h2 className="text-lg font-bold text-neutral-900">編輯媒體</h2>
         <div className="mt-4 overflow-hidden border border-neutral-200 bg-neutral-100">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
+          { }
           <img
             src={media.url}
             alt={media.filename}

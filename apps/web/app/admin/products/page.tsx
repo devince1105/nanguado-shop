@@ -15,7 +15,7 @@ import {
   getMediaList,
   type ProductFormDto,
 } from "@/lib/admin-api";
-import type { Category, Media, Product, ProductVariant } from "@/lib/types";
+import type { Category, Media, Product } from "@/lib/types";
 
 type FormState = {
   name: string;
@@ -780,7 +780,7 @@ export default function AdminProductsPage() {
                           key={`${url}-${i}`}
                           className="group relative h-16 w-16 overflow-hidden rounded-lg border border-neutral-200 bg-neutral-100"
                         >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          { }
                           <img
                             src={url}
                             alt={`預覽 ${i + 1}`}
@@ -1035,7 +1035,7 @@ function MediaPickerModal({
                     }`}
                     title={already ? "已在此商品" : m.filename}
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    { }
                     <img
                       src={m.url}
                       alt={m.alt ?? m.filename}

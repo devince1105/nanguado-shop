@@ -5,6 +5,7 @@ dotenv.config({ path: resolve(__dirname, "../../../.env") });
 
 import { eq } from "drizzle-orm";
 import { hashSync } from "bcryptjs";
+import { randomUUID } from "crypto";
 import { getDb } from "./index";
 import {
   categories,
@@ -64,6 +65,7 @@ function assertNotProductionDb() {
 }
 
 async function main() {
+  if (process.env.NODE_ENV === "production") throw new Error("正式環境禁止執行 seed");
   assertNotProductionDb();
 
   const db = getDb();
@@ -240,26 +242,27 @@ async function main() {
   const inserted = await db.insert(products).values(productRows).returning();
 
   console.log("建立測試會員…");
-  const pwd = hashSync("password123", 10);
+  // 展示用帳號不提供登入：使用隨機密碼，不留下公開可用的帳密
+  const pwd = hashSync(randomUUID(), 10);
   const [userA, userB, userC] = await db
     .insert(users)
     .values([
       {
-        email: "vince@gmail.com",
+        email: "vince@example.com",
         passwordHash: pwd,
         role: "customer",
         name: "vince",
         isEmailVerified: true,
       },
       {
-        email: "chao@gmail.com",
+        email: "chao@example.com",
         passwordHash: pwd,
         role: "customer",
         name: "chao",
         isEmailVerified: true,
       },
       {
-        email: "jason@gmail.com",
+        email: "jason@example.com",
         passwordHash: pwd,
         role: "customer",
         name: "jason",
@@ -284,7 +287,7 @@ async function main() {
       paidAt: new Date(),
       recipientName: "Vince",
       recipientPhone: "0912345678",
-      recipientEmail: "vince@gmail.com",
+      recipientEmail: "vince@example.com",
       recipientAddress: "台北市信義區信義路五段7號",
     })
     .returning();
@@ -305,7 +308,7 @@ async function main() {
       paidAt: new Date(),
       recipientName: "Chao",
       recipientPhone: "0923456789",
-      recipientEmail: "chao@gmail.com",
+      recipientEmail: "chao@example.com",
       recipientAddress: "台中市西屯區台灣大道三段99號",
     })
     .returning();
@@ -326,7 +329,7 @@ async function main() {
       paidAt: new Date(),
       recipientName: "Jason",
       recipientPhone: "0934567890",
-      recipientEmail: "jason@gmail.com",
+      recipientEmail: "jason@example.com",
       recipientAddress: "高雄市苓雅區四維三路2號",
     })
     .returning();

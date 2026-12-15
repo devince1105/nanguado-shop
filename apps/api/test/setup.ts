@@ -1,0 +1,10 @@
+import "reflect-metadata";
+
+process.env.NODE_ENV = "test";
+process.env.DATABASE_URL = process.env.TEST_DATABASE_URL ?? "postgresql://postgres@127.0.0.1:55432/shop_test";
+process.env.JWT_SECRET = "test-only-0123456789-abcdefghijklmnopqrstuv";
+process.env.API_BASE_URL = "http://localhost:4000";
+process.env.WEB_BASE_URL = "http://localhost:3000";
+for (const key of Object.keys(process.env)) {
+  if (/^(ECPAY|NEWEBPAY|PAYUNI|SMTP|RESEND|R2)_/.test(key) || key === "INVOICE_ENABLED") delete process.env[key];
+}

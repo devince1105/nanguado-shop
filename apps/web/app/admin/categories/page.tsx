@@ -177,7 +177,7 @@ export default function AdminCategoriesPage() {
     const target = categories[targetIndex];
 
     let newCurrSort = target.sortOrder;
-    let newTargetSort = curr.sortOrder;
+    const newTargetSort = curr.sortOrder;
 
     if (newCurrSort === newTargetSort) {
       newCurrSort = direction === "up" ? target.sortOrder - 1 : target.sortOrder + 1;

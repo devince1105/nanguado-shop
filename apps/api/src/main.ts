@@ -11,8 +11,11 @@ import { NestExpressApplication } from "@nestjs/platform-express";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import helmet from "helmet";
 import { AppModule } from "./app.module";
+import { APP_CONFIG, ConfigError, loadConfig, type AppConfig } from "./config/app-config";
 
 async function bootstrap() {
+  // 先驗證設定再建立應用程式：不安全的設定直接拒絕啟動
+  loadConfig();
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
 
   // 安全標頭（HSTS、X-Content-Type-Options、X-Frame-Options、隱藏 X-Powered-By…）。
@@ -37,19 +40,16 @@ async function bootstrap() {
       transform: true,
     }),
   );
-  // 允許本機開發前台 + 正式前台（WEB_BASE_URL，逗號可分隔多個網域）
-  const allowedOrigins = [
-    "http://localhost:3000",
-    ...(process.env.WEB_BASE_URL?.split(",").map((o) => o.trim()) ?? []),
-  ].filter(Boolean);
+  const config = app.get<AppConfig>(APP_CONFIG);
+  for (const warning of config.warnings) console.warn(`⚠️ ${warning}`);
   app.enableCors({
-    origin: allowedOrigins,
+    origin: config.webOrigins,
     credentials: true,
   });
 
   // Swagger / OpenAPI 文件（互動式介面，可直接在網頁測試 API，含 JWT 授權）
   // 僅在非正式環境開放：正式站不對外公開完整 API 結構，避免成為攻擊偵查地圖。
-  const swaggerEnabled = process.env.NODE_ENV !== "production";
+  const swaggerEnabled = ["development", "test"].includes(config.appEnv);
   if (swaggerEnabled) {
     const swaggerConfig = new DocumentBuilder()
       .setTitle("南瓜多商鋪 API")
@@ -71,4 +71,7 @@ async function bootstrap() {
   }
 }
 
-bootstrap();
+bootstrap().catch((err) => {
+  console.error(err instanceof ConfigError ? `❌ ${err.message}` : err);
+  process.exit(1);
+});
