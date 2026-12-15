@@ -174,7 +174,7 @@ importers:
     devDependencies:
       '@opennextjs/cloudflare':
         specifier: 1.20.20
-        version: 1.20.20(next@15.5.29(@babel/core@7.29.17)(@playwright/test@1.65.2)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(wrangler@4.171.1(@types/node@22.20.7)(vitest@4.1.12(@types/node@22.20.7)(vite@7.3.8(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))))
+        version: 1.20.20(next@15.5.29(patch_hash=2c62ba14bd940c7d69235b46e0c79f0c02437a60bad98ce9f5daaa86eb72f3e2)(@babel/core@7.29.17)(@playwright/test@1.65.2)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(wrangler@4.171.1(@types/node@22.20.7)(vitest@4.1.12(@types/node@22.20.7)(vite@7.3.8(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))))
       '@tailwindcss/postcss':
         specifier: ^4.1.8
         version: 4.3.5
@@ -6780,7 +6780,7 @@ snapshots:
       '@nodelib/fs.scandir': 2.1.5
       fastq: 1.20.3
 
-  '@opennextjs/aws@4.2.2(next@15.5.29(@babel/core@7.29.17)(@playwright/test@1.65.2)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))':
+  '@opennextjs/aws@4.2.2(next@15.5.29(patch_hash=2c62ba14bd940c7d69235b46e0c79f0c02437a60bad98ce9f5daaa86eb72f3e2)(@babel/core@7.29.17)(@playwright/test@1.65.2)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))':
     dependencies:
       '@ast-grep/napi': 0.45.3
       '@aws-sdk/client-cloudfront': 3.984.0
@@ -6796,25 +6796,25 @@ snapshots:
       cookie: 1.1.1
       esbuild: 0.28.2
       express: 5.2.1
-      next: 15.5.29(@babel/core@7.29.17)(@playwright/test@1.65.2)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      next: 15.5.29(patch_hash=2c62ba14bd940c7d69235b46e0c79f0c02437a60bad98ce9f5daaa86eb72f3e2)(@babel/core@7.29.17)(@playwright/test@1.65.2)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       path-to-regexp: 6.3.0
       urlpattern-polyfill: 10.1.0
       yaml: 2.9.1
     transitivePeerDependencies:
       - supports-color
 
-  '@opennextjs/cloudflare@1.20.20(next@15.5.29(@babel/core@7.29.17)(@playwright/test@1.65.2)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(wrangler@4.171.1(@types/node@22.20.7)(vitest@4.1.12(@types/node@22.20.7)(vite@7.3.8(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))))':
+  '@opennextjs/cloudflare@1.20.20(next@15.5.29(patch_hash=2c62ba14bd940c7d69235b46e0c79f0c02437a60bad98ce9f5daaa86eb72f3e2)(@babel/core@7.29.17)(@playwright/test@1.65.2)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(wrangler@4.171.1(@types/node@22.20.7)(vitest@4.1.12(@types/node@22.20.7)(vite@7.3.8(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))))':
     dependencies:
       '@ast-grep/napi': 0.45.3
       '@dotenvx/dotenvx': 2.38.2
-      '@opennextjs/aws': 4.2.2(next@15.5.29(@babel/core@7.29.17)(@playwright/test@1.65.2)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
+      '@opennextjs/aws': 4.2.2(next@15.5.29(patch_hash=2c62ba14bd940c7d69235b46e0c79f0c02437a60bad98ce9f5daaa86eb72f3e2)(@babel/core@7.29.17)(@playwright/test@1.65.2)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
       ci-info: 4.5.0
       cloudflare: 4.5.0
       comment-json: 4.6.2
       enquirer: 2.4.1
       esbuild: 0.28.2
       glob: 14.0.8
-      next: 15.5.29(@babel/core@7.29.17)(@playwright/test@1.65.2)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      next: 15.5.29(patch_hash=2c62ba14bd940c7d69235b46e0c79f0c02437a60bad98ce9f5daaa86eb72f3e2)(@babel/core@7.29.17)(@playwright/test@1.65.2)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       resolve.exports: 2.0.4
       ts-tqdm: 0.8.6
       wrangler: 4.171.1(@types/node@22.20.7)(vitest@4.1.12(@types/node@22.20.7)(vite@7.3.8(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1)))
