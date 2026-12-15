@@ -1,0 +1,18 @@
+# 安全強化紀錄（公開版）
+
+此 repo 為公開：這裡只放可公開的修復紀錄，不放漏洞細節、重現方式、金鑰或個資。完整稽核報告存放於私有位置。
+
+參考基準：OWASP ASVS Level 2、OWASP API Security Top 10、OWASP Cheat Sheet Series。
+
+| 階段 | 內容 | 資料庫遷移 |
+|---|---|---|
+| SEC-0 | 移除預設帳密、設定驗證、金流 fail closed、CI、SQL migration 流程 | `0000`（基準線，不改既有資料） |
+
+## 資料庫遷移流程
+`drizzle-kit push` 已停用，改用 `packages/db/migrations/*.sql`：
+1. `pnpm --filter @repo/db migrate --dry-run` 檢視待套用項目。
+2. 先在 Neon 建立還原點（branch），再於該 branch 試跑。
+3. 對正式庫執行時必須帶 `CONFIRM_DB_HOST=<主機名稱>`。
+4. 先遷移、再部署 API。遷移皆為向後相容的新增，舊版 API 仍可運作。
+
+回滾：在 Render 重新部署前一版；新增的欄位與資料表可保留。

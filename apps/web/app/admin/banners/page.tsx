@@ -174,7 +174,7 @@ export default function AdminBannersPage() {
               className="flex items-center gap-4 rounded-2xl border border-neutral-200 bg-white p-3"
             >
               <div className="h-16 w-28 shrink-0 overflow-hidden rounded-lg bg-neutral-100">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
+                { }
                 <img src={b.imageUrl} alt={b.title} className="h-full w-full object-cover" />
               </div>
               <div className="min-w-0 flex-1">
@@ -248,7 +248,7 @@ export default function AdminBannersPage() {
               </div>
               <div className="mt-1 aspect-[21/9] overflow-hidden rounded-xl bg-neutral-100">
                 {form.imageUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
+                   
                   <img src={form.imageUrl} alt="預覽" className="h-full w-full object-cover" />
                 ) : (
                   <div className="flex h-full items-center justify-center text-xs text-neutral-400">

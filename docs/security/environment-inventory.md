@@ -1,0 +1,18 @@
+# 環境盤點與正式環境必要設定
+
+API 啟動時會驗證設定；訊息只含變數名稱，不含值。
+
+| 服務 | 設定位置 | 必要變數 | 不合格時 |
+|---|---|---|---|
+| API 核心 | Render | `DATABASE_URL`、`JWT_SECRET`（≥32 亂數字元）、`API_BASE_URL`、`WEB_BASE_URL`（https） | **拒絕啟動** |
+| 綠界金流 | Render | `ECPAY_MERCHANT_ID/HASH_KEY/HASH_IV` | 停用線上付款 |
+| 綠界物流 | Render | `ECPAY_LOGISTICS_*`、`LOGISTICS_SENDER_NAME/PHONE` | 停用超商取貨 |
+| 綠界發票 | Render | `INVOICE_ENABLED=true`、`ECPAY_INVOICE_*` | 不開立發票 |
+| Google 登入 | Render + Vercel | `GOOGLE_CLIENT_ID`、`NEXT_PUBLIC_GOOGLE_CLIENT_ID` | 停用 Google 登入 |
+| 寄信 | Render | `RESEND_API_KEY` 或 `SMTP_*` | 不寄信 |
+| 圖片 | Render | `R2_*` | 無法上傳 |
+| 前台 | Vercel | `NEXT_PUBLIC_API_URL`；**不可放任何後端機密** | — |
+
+`ECPAY_ACTION_URL`、`ECPAY_LOGISTICS_ACTION_URL` 已不使用：端點由模式決定，避免正式與測試混用。
+
+網站仍在試營運、需要測試金流時，把 Render 的 `APP_ENV` 設為 `staging`；`production` 一律不接受測試商店。

@@ -14,9 +14,11 @@ import { PagesModule } from "./pages/pages.module";
 import { SettingsModule } from "./settings/settings.module";
 import { BannersModule } from "./banners/banners.module";
 import { MailModule } from "./mail/mail.module";
+import { AppConfigModule } from "./config/config.module";
 
 @Module({
   imports: [
+    AppConfigModule,
     ThrottlerModule.forRoot({
       throttlers: [
         {

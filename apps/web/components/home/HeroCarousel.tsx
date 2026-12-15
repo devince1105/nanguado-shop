@@ -30,7 +30,7 @@ export function HeroCarousel({ banners }: { banners: Banner[] }) {
               i === index ? "opacity-100" : "pointer-events-none opacity-0"
             }`}
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
+            { }
             <img
               src={banner.imageUrl}
               alt={banner.title || `輪播 ${i + 1}`}

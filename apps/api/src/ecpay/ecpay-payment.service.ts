@@ -1,4 +1,5 @@
-import { Injectable } from "@nestjs/common";
+import { Inject, Injectable, ServiceUnavailableException } from "@nestjs/common";
+import { APP_CONFIG, type AppConfig } from "../config/app-config";
 import { EcpayService } from "@repo/ecpay";
 import type { Order, OrderItem } from "@repo/db";
 
@@ -20,19 +21,23 @@ function formatTradeDate(date: Date): string {
 
 @Injectable()
 export class EcpayPaymentService {
-  private readonly ecpay = new EcpayService({
-    hashKey: process.env.ECPAY_HASH_KEY,
-    hashIV: process.env.ECPAY_HASH_IV,
-  });
+  constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {}
+
+  /** 設定不合格時 fail closed，不會退回測試金鑰 */
+  private get service() {
+    const cfg = this.config.ecpay.payment;
+    if (!cfg.enabled) throw new ServiceUnavailableException("線上付款目前暫停服務");
+    return { ...cfg, ecpay: new EcpayService(cfg) };
+  }
+  get enabled() {
+    return this.config.ecpay.payment.enabled;
+  }
 
   /** 建立綠界信用卡付款表單（前端以隱藏 form POST 到綠界） */
   buildCheckoutForm(order: Order, items: OrderItem[]): EcpayCheckoutForm {
-    const merchantId = process.env.ECPAY_MERCHANT_ID ?? "2000132";
-    const action =
-      process.env.ECPAY_ACTION_URL ??
-      "https://payment-stage.ecpay.com.tw/Cashier/AioCheckOut/V5";
-    const apiBase = process.env.API_BASE_URL ?? "http://localhost:4000";
-    const webBase = process.env.WEB_BASE_URL ?? "http://localhost:3000";
+    const { merchantId, baseUrl, ecpay } = this.service;
+    const action = `${baseUrl}/Cashier/AioCheckOut/V5`;
+    const { apiBaseUrl: apiBase, webBaseUrl: webBase } = this.config;
 
     // ItemName：以 # 分隔多項商品，綠界上限 400 字
     const itemName = items
@@ -54,11 +59,11 @@ export class EcpayPaymentService {
       EncryptType: "1",
     };
 
-    params.CheckMacValue = this.ecpay.generateCheckMacValue(params);
+    params.CheckMacValue = ecpay.generateCheckMacValue(params);
     return { action, params };
   }
 
   verifyCallback(payload: Record<string, any>): boolean {
-    return this.ecpay.verifyCheckMacValue(payload);
+    return this.enabled && this.service.ecpay.verifyCheckMacValue(payload);
   }
 }

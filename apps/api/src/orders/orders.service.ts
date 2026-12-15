@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
 } from "@nestjs/common";
 import {
   getDb,
@@ -146,6 +147,14 @@ export class OrdersService {
       }
     } else {
       throw new BadRequestException(`不支援的配送方式：${shippingType}`);
+    }
+
+    // 服務停用時在建立任何資料前就拒絕，避免留下無法付款的訂單
+    if (dto.paymentMethod !== "cvs_cod" && !this.ecpayPaymentService.enabled) {
+      throw new ServiceUnavailableException("線上付款目前暫停服務");
+    }
+    if (shippingType === "cvs" && !this.ecpayLogisticsService.enabled) {
+      throw new ServiceUnavailableException("超商取貨目前暫停服務");
     }
 
     const db = getDb();
@@ -415,7 +424,7 @@ export class OrdersService {
         shippingFee: Math.max(0, order.totalAmount - subtotal),
       };
 
-      if (enhancedOrder.status === "pending") {
+      if (enhancedOrder.status === "pending" && this.ecpayPaymentService.enabled) {
         const payment = this.ecpayPaymentService.buildCheckoutForm(
           enhancedOrder as any,
           enhancedOrder.items,

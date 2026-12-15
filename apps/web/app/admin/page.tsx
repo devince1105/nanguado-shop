@@ -295,8 +295,7 @@ export default function AdminDashboardPage() {
                     cy={p.y}
                     r="4.5"
                     className="fill-white stroke-pumpkin-600 stroke-2 cursor-pointer transition-all hover:scale-150"
-                    onMouseEnter={(e) => {
-                      const rect = e.currentTarget.getBoundingClientRect();
+                    onMouseEnter={() => {
                       setHoveredPoint({
                         x: p.x,
                         y: p.y,
