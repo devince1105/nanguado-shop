@@ -48,10 +48,14 @@ pg_restore --no-owner --no-privileges --exit-on-error --dbname "$RESTORE_URL" sh
 
 `RESTORE_URL` 為全新的空資料庫。比對筆數後，再執行一次 `migrate --dry-run` 確認狀態正確。
 
-2026-12-15 已在本機以含舊訂單的測試資料演練：migration 前後訂單內容一致、舊版 API 在新結構上冒煙測試 14/14、備份還原後內容相同。**尚未以正式資料演練。**
+2026-12-15 已在本機以含舊訂單的測試資料演練：migration 前後訂單內容一致、舊版 API 在新結構上冒煙測試 14/14、備份還原後內容相同。
+
+同日以正式 API 的實際版本 `a1609bd` 為起點再演練一次（含 0005）：資料庫沒有 `payment_attempts`，由舊版 API 真正建立訂單，依序升級、回滾到 `a1609bd`、再升級。既有資料不變；每張已付款訂單剛好一筆收款紀錄，庫存各扣一次。
+
+**尚未以正式資料演練。**
 
 ## 4. 正式執行
-順序見[發布流程](README.md)：先 migration，再部署 API 與前台，最後 `reconcile`。
+順序見[發布流程](README.md)：先 migration 與 `reconcile`，再部署 API，立刻再跑一次 `reconcile`，最後上線前台。
 
 ## 復原策略
 | 情況 | 做法 |

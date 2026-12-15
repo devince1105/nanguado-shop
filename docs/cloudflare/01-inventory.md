@@ -19,7 +19,7 @@
 | DNS | `nanguado.com` 已在 Cloudflare；`shop` 以 CNAME 指向 Vercel | dig |
 | Cloudflare | 帳號已登入，**Workers Free** 方案 | Wrangler |
 
-**看不到的部分**：Render 的方案、環境變數、記憶體與部署 commit；Neon 的方案、用量、分支與備份設定（沒有 CLI 登入，也沒有使用本機 `.env` 的連線字串）；Vercel 的實際用量；Google OAuth、ECPay、Resend 後台。
+**評估當時看不到的部分**（方案與部署版本後來已確認，見[發布流程](../release/README.md)）：Render 的方案、環境變數、記憶體與部署 commit；Neon 的方案、用量、分支與備份設定（沒有 CLI 登入，也沒有使用本機 `.env` 的連線字串）；Vercel 的實際用量；Google OAuth、ECPay、Resend 後台。
 
 ## 環境變數名稱（不含值）
 

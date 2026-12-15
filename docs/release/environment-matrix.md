@@ -21,7 +21,7 @@
 | 變數 | 用途 | 必要 | 狀態 |
 |---|---|---|---|
 | `NODE_ENV` | 須為 `production` | 是 | 待確認 |
-| `APP_ENV` | `staging` 或 `production` | 建議明確設定 | 待確認 |
+| `APP_ENV` | 正式站設 `production`，staging 設 `staging` | **是**：Render 使用 Node runtime，不會套用 Dockerfile 的設定；兩者都沒設時會當成開發環境並使用沙箱金流 | 待確認 |
 | `DATABASE_URL` | Neon | 是 | 待確認 |
 | `DATABASE_POOL_MAX` | 連線數上限 | 否 | 選用 |
 | `JWT_SECRET` | 32 字元以上亂數 | 是 | 待確認 |

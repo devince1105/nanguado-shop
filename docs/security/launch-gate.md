@@ -9,7 +9,7 @@ PASS 指程式在測試環境通過，不代表已部署到正式站。
 | 項目 | 狀態 | 依據 |
 |---|---|---|
 | 型別檢查、ESLint、正式版建置 | PASS | CI `verify` |
-| 單元與整合測試 | PASS | 286 項（API 268、前台 18），使用真實 PostgreSQL |
+| 單元與整合測試 | PASS | 287 項（API 269、前台 18），使用真實 PostgreSQL |
 | 端對端測試 | PASS | 31 項，真實 Chrome，在 Node 與 Cloudflare Workers 各執行一次：大量瀏覽、購物、選門市、付款通知、貨到付款、後台兩步驟驗證 |
 | 登入、Session 撤銷、帳號復原 | PASS | `auth.test.ts` |
 | 權限：會員看不到他人資料、後台路由全數受保護 | PASS | `validation.test.ts` 自動比對所有後台路由 |
