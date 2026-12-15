@@ -7,7 +7,7 @@
 |---|---|---|
 | Render | 正式 API 為 Starter 付費方案，不會休眠，部署版本為 `a1609bd`（2026-07-20，落後 `main`） | 不可：正式 API 連接正式資料庫 |
 | Vercel | 每個分支已有預覽站，須登入 Vercel 才能開啟 | **可以**，但須先改 API 網址（見下） |
-| Neon | 正式專案 `nanguado-shop` 為 Launch 方案，依用量計費；owner 另有一個免費方案帳號 | 不可：在免費帳號另建專案 |
+| Neon | 正式專案 `nanguado-shop` 為 Launch 方案，依用量計費 | 不可重用資料庫：在同一帳號另建專案 |
 | Cloudflare | Workers 測試站只有前台 | 不需要 |
 
 **注意：Vercel 的 Preview 與 Production 共用同一個 `NEXT_PUBLIC_API_URL`，預覽站目前會連到正式 API。** 必須先為 staging 分支設定專用值。
@@ -15,12 +15,12 @@
 ## 2. 方案與費用
 | 方案 | 月費 | 說明 |
 |---|---|---|
-| **A. 同一個 Render workspace 的免費服務 + Neon 免費帳號的新專案 + Vercel 預覽站（建議）** | $0 | 閒置 15 分鐘休眠，喚醒約 1 分鐘；驗收前先開啟一次 API |
+| **A. 同一個 Render workspace 的免費服務 + 同一個 Neon 帳號的新專案 + Vercel 預覽站（owner 選定）** | 依 Neon 用量，運算每小時約 $0.03 | 閒置 15 分鐘休眠，喚醒約 1 分鐘；驗收前先開啟一次 API |
 | B. Render 付費服務 | 約 $7 | 不休眠；可測試真實的通知時間 |
 | C. 本機 API + 臨時通道 | $0 | 會把本機服務公開到網路，只適合短時間除錯 |
 
 - staging 可與正式 API 放在同一個 workspace：每月 750 小時用完時只會暫停免費服務，正式 API 是付費方案，不受影響。
-- Neon 專案若建在 Launch 帳號，會依用量計費，因此改用免費帳號。
+- Neon 運算以 0.25 CU、每 CU 小時 $0.106 估算，啟用 20 小時約 $0.5，儲存另計。上限設為 0.25 CU 並保留閒置自動暫停；驗收結束後暫停 Render 測試服務，避免持續喚醒資料庫。
 - 不要從正式庫建立 Neon 分支：分支會複製真實客人資料。
 - Render 免費服務不能使用 SMTP 的 25、465、587 port，寄信請用 `RESEND_API_KEY`。
 
