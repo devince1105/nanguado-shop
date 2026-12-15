@@ -29,3 +29,8 @@ coverage/
 
 # Playwright
 e2e/test-results/
+
+# Cloudflare Workers (OpenNext / wrangler)
+.open-next/
+.wrangler/
+.dev.vars*
