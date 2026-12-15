@@ -58,3 +58,16 @@ test("靜態檔可長期快取並帶有安全標頭", async ({ page, request }) 
   expect(h["cache-control"]).toContain("immutable");
   expect(h["x-content-type-options"]).toBe("nosniff");
 });
+
+test("CSP nonce 每次不同，且與頁面所有腳本相符", async ({ request }) => {
+  const seen = new Set<string>();
+  for (const path of ["/", "/", "/cart", "/login", "/admin"]) {
+    const res = await request.get(path);
+    const nonce = /'nonce-([^']+)'/.exec(res.headers()["content-security-policy"])![1];
+    const scripts = (await res.text()).match(/<script\b[^>]*>/g)!;
+    expect(scripts.length).toBeGreaterThan(5);
+    expect(scripts.filter((tag) => !tag.includes(`nonce="${nonce}"`)), path).toEqual([]);
+    seen.add(nonce);
+  }
+  expect(seen.size).toBe(5);
+});

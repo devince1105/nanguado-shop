@@ -1,6 +1,6 @@
 # CF-0 現況盤點（2026-12-15，唯讀）
 
-> 記錄安全強化前的 `main`。文中的既有問題與「Worker 不需要任何密鑰」已改變，最新結果見 [07-integration-results.md](07-integration-results.md)。
+> 記錄安全強化前的 `main`。文中的既有問題與「Worker 不需要任何密鑰」「沒有 Middleware」已改變，最新結果見 [07-integration-results.md](07-integration-results.md)。
 
 ## Git
 

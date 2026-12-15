@@ -1,5 +1,8 @@
 # CF-2 驗證結果（2026-12-15）
 
+> **歷史紀錄**：以安全強化前的程式量測，不代表目前版本。限流、CSP、超商選店等結果已改變，最新結果見 [07-integration-results.md](07-integration-results.md)。
+> 下方標為 PASS 但 07 未列出的項目（例如搜尋、電子發票、效能），尚未以整合版本重測。
+
 ## 測試環境
 
 - **本機**：Workers runtime（workerd，Wrangler 4.173.1）＋本 repo 的 API ＋本機 PostgreSQL 17 假資料。只用 ECPay 公開測試金鑰。

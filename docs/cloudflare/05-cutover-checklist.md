@@ -12,7 +12,7 @@
 - [x] 為 `wrangler.jsonc` 新增 production 環境（不套用測試站帳密與 noindex），設定 `limits.cpu_ms`
 - [x] 靜態檔需要的安全標頭寫進 `public/_headers`
 - [ ] 決定部署方式（Workers Builds 或 GitHub Actions），並停用「合併即上線」或加上分支保護
-- [ ] `npx wrangler secret put SSR_API_KEY --env production`，值與 Render 相同
+- [ ] `npx wrangler secret put SSR_API_KEY --env production`，值與 Render 相同；並在測試環境確認[金鑰有生效](07-integration-results.md)
 - [ ] build 環境設定 `NEXT_PUBLIC_API_URL`、`NEXT_PUBLIC_GOOGLE_CLIENT_ID`
 
 ## 2. 測試網域驗證
