@@ -404,6 +404,7 @@ export function resetUserCod(token: string, userId: string) {
 // ---------- 付款、退款與後續作業 ----------
 
 export type OrderPaymentDetail = {
+  events: { id: string; outcome: string; summary: { tradeNo?: string } | null }[];
   attempts: {
     id: string;
     provider: string;

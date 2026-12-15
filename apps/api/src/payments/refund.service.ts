@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
-import { getDb, orderItems, orders, paymentAttempts, refunds, type PaymentAttempt, type Refund, type RefundStatus, type Tx } from "@repo/db";
+import { getDb, orderItems, orders, paymentAttempts, paymentEvents, refunds, type PaymentAttempt, type Refund, type RefundStatus, type Tx } from "@repo/db";
 import { and, asc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { PaymentRouter } from "./payment-router";
 import { PaymentTransactionService } from "./payment-transaction.service";
@@ -196,11 +196,18 @@ export class RefundService implements OnModuleInit, OnModuleDestroy {
 
   /** 退回一筆後，訂單是否仍有多收的款項或缺貨（標記只能記一種原因，先前的可能已被覆蓋） */
   private async remainingIssue(tx: Tx, orderId: string): Promise<"duplicate_payment" | "paid_after_cancel" | "oversold" | null> {
-    const [order] = await tx.select({ status: orders.status, isPaid: orders.isPaid }).from(orders).where(eq(orders.id, orderId));
-    const [{ kept }] = await tx
-      .select({ kept: sql<number>`count(*)::int` })
+    const [order] = await tx.select({ status: orders.status }).from(orders).where(eq(orders.id, orderId));
+    const [{ online }] = await tx
+      .select({ online: sql<number>`count(*)::int` })
       .from(paymentAttempts)
       .where(and(eq(paymentAttempts.orderId, orderId), inArray(paymentAttempts.status, ["paid", "exception"]), sql`${paymentAttempts.refundedAmount} < coalesce(${paymentAttempts.amount}, 0)`));
+    // 人工確認的收款，以及同一組編號的第二筆收款，都沒有自己的付款紀錄
+    const [{ other }] = await tx
+      .select({ other: sql<number>`count(*)::int` })
+      .from(paymentEvents)
+      .leftJoin(paymentAttempts, eq(paymentAttempts.id, paymentEvents.attemptId))
+      .where(or(and(eq(paymentEvents.source, "manual"), sql`${paymentEvents.summary}->>'orderId' = ${orderId}`), and(eq(paymentEvents.outcome, "second_charge"), eq(paymentAttempts.orderId, orderId))));
+    const kept = online + other;
     if (order.status === "cancelled") return kept ? "paid_after_cancel" : null;
     if (kept > 1) return "duplicate_payment";
     if (order.status !== "paid") return null;

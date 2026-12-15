@@ -1,5 +1,5 @@
 import { getDb, orderItems, orders, paymentAttempts, paymentEvents, products, rateLimits, refunds, type Order } from "@repo/db";
-import { randomInt, randomUUID } from "crypto";
+import { randomUUID } from "crypto";
 import { eq } from "drizzle-orm";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -45,7 +45,6 @@ beforeEach(async () => {
 const order = async (id: string) => (await getDb().query.orders.findFirst({ where: eq(orders.id, id) }))!;
 const attemptOf = async (id: string) => (await getDb().query.paymentAttempts.findFirst({ where: eq(paymentAttempts.orderId, id) }))!;
 const stock = async (id: string) => (await getDb().query.products.findFirst({ where: eq(products.id, id) }))!.stock;
-const tradeNo = () => `26121510${randomInt(1e9)}`;
 
 async function place(paymentMethod = "credit", price = 1000) {
   const token = await tokenFor(t, await createUser());
@@ -63,7 +62,7 @@ const sealed = (data: object) => {
   return { Status: "SUCCESS", MerchantID: MID, Version: "2.3", TradeInfo, TradeSha: tradeSha(TradeInfo, keys) };
 };
 const send = (path: "notify" | "return" | "customer", payload: object) => request(t.server).post(`/api/v1/payments/newebpay/${path}`).set("x-test-ip", "10.9.9.9").type("form").send(payload);
-const result = (o: Placed, over: object = {}) => ({ MerchantID: MID, MerchantOrderNo: o.merchantTradeNo, Amt: o.totalAmount, TradeNo: tradeNo(), PaymentType: "CREDIT", RespondType: "JSON", ...over });
+const result = (o: Placed, over: object = {}) => ({ MerchantID: MID, MerchantOrderNo: o.merchantTradeNo, Amt: o.totalAmount, TradeNo: `Q${o.merchantTradeNo}`.slice(0, 20), PaymentType: "CREDIT", RespondType: "JSON", ...over });
 const paid = (o: Placed, over: object = {}, outer: object = {}) => sealed({ Status: "SUCCESS", Message: "授權成功", Result: result(o, { PayTime: "2026-12-15 10:00:00", ...over }), ...outer });
 
 const taipeiDate = (days: number) => new Date(Date.now() + 8 * 3600_000 + days * 86_400_000).toISOString().slice(0, 10);
@@ -444,6 +443,48 @@ describe("重複付款", () => {
     gateway((path, b) => (path.endsWith("QueryTradeInfo") ? queried(b, { CloseStatus: "0" }) : { Status: "SUCCESS", Message: "", Result: { MerchantOrderNo: b.MerchantOrderNo } }));
     await t.call("post", `/admin/orders/${o.id}/refunds`, { token: admin, body: { attemptId: (await all(o.id))[0].id, amount: 1000, idempotencyKey: randomUUID() } }).expect(201);
     expect((await order(o.id)).reviewReason).toBe("oversold");
+  });
+  const DUP = (o: Placed) => sealed({ Status: "MPG03008", Message: "已存在相同的商店訂單編號", Result: { MerchantID: MID, MerchantOrderNo: o.merchantTradeNo, Amt: 1000, TradeNo: "OTHER1" } });
+  it.each(["return", "notify"])("編號重複（%s）：原付款頁仍可能付款，不可換新編號", async (via) => {
+    const { o, token } = await place();
+    await repay(o, token).expect(201);
+    await send(via, DUP(o));
+    expect(await attemptOf(o.id)).toMatchObject({ status: "created", providerTradeNo: null });
+    gateway((_, b) => queried(b, { TradeStatus: "0", PayTime: "" }));
+    await repay(o, token).expect(409);
+    expect(await all(o.id)).toHaveLength(1);
+    await getDb().update(paymentAttempts).set({ lastCheckedAt: null }).where(eq(paymentAttempts.orderId, o.id));
+    gateway((_, b) => queried(b, { TradeStatus: "2", PayTime: "" }));
+    expect(form((await repay(o, token).expect(201)).body).MerchantOrderNo).not.toBe(o.merchantTradeNo);
+  });
+  it("編號重複的通知不會讓未付款訂單永久占用庫存", async () => {
+    const { o, p } = await place();
+    await send("notify", DUP(o)).expect(200);
+    await getDb().update(orders).set({ stockHoldExpiresAt: new Date(Date.now() - 60 * 60_000) }).where(eq(orders.id, o.id));
+    await age(o.id, 90);
+    gateway((_, b) => queried(b, { TradeStatus: "0", PayTime: "" }));
+    await t.app.get(OrderExpiryService).run();
+    expect((await order(o.id)).status).toBe("cancelled");
+    expect(await stock(p.id)).toBe(5);
+  });
+  it("同一組編號收到第二筆收款：標記一次，不重複入帳", async () => {
+    const { o, p } = await place();
+    await send("notify", paid(o, { TradeNo: "FIRST1" })).expect(200);
+    const again = () => send("notify", paid(o, { TradeNo: "SECOND2" })).expect(200);
+    await again();
+    expect((await order(o.id)).reviewReason).toBe("second_charge");
+    await t.call("post", `/admin/orders/${o.id}/review/resolve`, { token: admin });
+    await again();
+    expect((await order(o.id)).reviewReason).toBeNull();
+    expect((await attemptOf(o.id)).providerTradeNo).toBe("FIRST1");
+    expect(await stock(p.id)).toBe(4);
+  });
+  it("人工確認收款後又有兩筆線上付款：退一筆後仍標記重複", async () => {
+    const { o } = await paidTwice();
+    await getDb().insert(paymentEvents).values({ provider: "manual", source: "manual", outcome: "paid", summary: { orderId: o.id } });
+    gateway((path, b) => (path.endsWith("QueryTradeInfo") ? queried(b, { CloseStatus: "0" }) : { Status: "SUCCESS", Message: "", Result: { MerchantOrderNo: b.MerchantOrderNo } }));
+    await t.call("post", `/admin/orders/${o.id}/refunds`, { token: admin, body: { attemptId: (await all(o.id))[0].id, amount: 1000, idempotencyKey: randomUUID() } }).expect(201);
+    expect((await order(o.id)).reviewReason).toBe("duplicate_payment");
   });
   it("警示信每件事只寄一次，失敗會重試，且不含客人資料", async () => {
     const { o } = await paidTwice();

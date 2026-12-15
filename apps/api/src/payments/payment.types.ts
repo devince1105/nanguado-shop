@@ -14,6 +14,8 @@ export type TradeResult = {
   /** refunded：曾收款但已退回 */
   state: "paid" | "pending" | "failed" | "not_found" | "refunded";
   /** 由金流後台觸發的模擬付款，沒有實際收款 */
+  /** 供應商以「訂單編號重複」拒絕這一頁 */
+  duplicateOrderNo?: boolean;
   simulated: boolean;
   providerTradeNo?: string;
   paymentType?: string;
@@ -66,6 +68,7 @@ export const REVIEW_REASONS = {
   amount_mismatch: "付款金額與訂單不符",
   oversold: "已付款但庫存不足",
   duplicate_payment: "同一訂單重複付款，需退款",
+  second_charge: "同一組訂單編號收到兩筆款項，需至金流商後台依交易序號退款",
   paid_after_cancel: "訂單取消後才收到付款，需退款",
   unexpected_payment: "訂單狀態與付款不符",
   refund_required: "已付款訂單遭取消，需退款",

@@ -14,6 +14,8 @@ type Source = "callback" | "query" | "customer" | "return";
 export type Outcome =
   | "paid"
   | "duplicate"
+  | "duplicate_order_no"
+  | "second_charge"
   | "failed"
   | "pending"
   /** 供應商確認查無交易，且付款頁已失效 */
@@ -128,6 +130,11 @@ export class PaymentTransactionService implements OnModuleInit, OnModuleDestroy 
         if (!(err instanceof TradeUnknownError)) throw err;
         throw new ConflictException("前一次付款結果確認中，請稍後再試，以免重複扣款");
       }
+      // 這組編號已送出但還沒有結果：原付款頁仍可能完成付款，不可換新編號
+      const lifetime = provider.checkoutLifetimeMs ?? 0;
+      if (provider.reusesTradeNo && attempt.provider === provider.code && attempt.status === "created" && !attempt.payableUntil && outcome === "pending" && Date.now() - attempt.createdAt.getTime() < lifetime) {
+        throw new ConflictException("前一次付款仍在處理中，請於原付款頁完成付款，或約 20 分鐘後再試");
+      }
       if (!UNPAID_OUTCOMES.includes(outcome)) throw new ConflictException("已收到此訂單的付款，請重新整理訂單狀態");
     }
     return db.transaction(async (tx) => {
@@ -214,9 +221,9 @@ export class PaymentTransactionService implements OnModuleInit, OnModuleDestroy 
     return attempt?.orderId ?? null;
   }
 
-  /** 客人是否已從付款頁返回（代表供應商確實有這筆交易） */
+  /** 客人已從付款頁返回，或供應商回報編號重複（代表供應商確實有這筆交易） */
   async hasReturned(attemptId: string): Promise<boolean> {
-    const event = await getDb().query.paymentEvents.findFirst({ where: and(eq(paymentEvents.attemptId, attemptId), inArray(paymentEvents.source, ["return", "customer"])) });
+    const event = await getDb().query.paymentEvents.findFirst({ where: and(eq(paymentEvents.attemptId, attemptId), or(inArray(paymentEvents.source, ["return", "customer"]), eq(paymentEvents.outcome, "duplicate_order_no"))) });
     return Boolean(event);
   }
 
@@ -348,6 +355,8 @@ export class PaymentTransactionService implements OnModuleInit, OnModuleDestroy 
     ) {
       return finish("rejected_binding");
     }
+    // 另一頁已使用這組編號：只說明這一頁沒有成立，不影響原本的付款
+    if (trade.duplicateOrderNo) return finish("duplicate_order_no");
     // 供應商確實有這筆交易：記下序號，之後查詢不受查無額度限制
     if (trade.providerTradeNo && !attempt.providerTradeNo && provider.checkoutLifetimeMs !== null) {
       await tx.update(paymentAttempts).set({ providerTradeNo: trade.providerTradeNo }).where(eq(paymentAttempts.id, attempt.id));
@@ -360,6 +369,14 @@ export class PaymentTransactionService implements OnModuleInit, OnModuleDestroy 
     if (trade.simulated && provider.mode === "production") return finish("rejected_simulated");
     if (trade.settlement) await tx.update(paymentAttempts).set({ settlement: trade.settlement }).where(eq(paymentAttempts.id, attempt.id));
     // 已收款交易的例行查詢只更新請退款狀態，不逐次留下事件
+    if (attempt.status === "paid" && trade.state === "paid" && trade.providerTradeNo && attempt.providerTradeNo && trade.providerTradeNo !== attempt.providerTradeNo) {
+      // 同一組編號出現第二筆收款：沒有對應的付款紀錄可退款，須到供應商後台處理。每筆只標記一次
+      const known = await tx.query.paymentEvents.findFirst({
+        where: and(eq(paymentEvents.attemptId, attempt.id), eq(paymentEvents.outcome, "second_charge"), sql`${paymentEvents.summary}->>'tradeNo' = ${trade.providerTradeNo}`),
+      });
+      if (known) return "duplicate";
+      return finish("second_charge", true);
+    }
     if (attempt.status === "paid") return source === "query" ? "duplicate" : finish("duplicate");
 
     if (trade.state !== "paid") {

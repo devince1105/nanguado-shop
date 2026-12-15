@@ -161,6 +161,7 @@ export class NewebpayProvider implements PaymentProvider {
       amount: parseAmount(r.Amt),
       currency: "TWD",
       state: ok ? (paid ? "paid" : "pending") : reply.status === DUPLICATE_ORDER ? "pending" : "failed",
+      duplicateOrderNo: reply.status === DUPLICATE_ORDER || undefined,
       simulated: reply.message.includes("模擬"),
       providerTradeNo: text(r.TradeNo) || undefined,
       paymentType: text(r.PaymentType).slice(0, 50) || undefined,
