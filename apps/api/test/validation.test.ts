@@ -169,7 +169,7 @@ describe("後台輸入驗證", () => {
     const created = await post("/products", product());
     expect(created.status, JSON.stringify(created.body)).toBe(201);
     expect(created.body.variants).toEqual([{ name: "尺寸", options: ["S", "M"] }]);
-    expect((await patch(`/products/${created.body.id}`, { ...product(), slug: created.body.slug })).status).toBe(200);
+    expect((await patch(`/products/${created.body.id}`, { ...product(), slug: created.body.slug, expectedUpdatedAt: created.body.updatedAt })).status).toBe(200);
     expect((await patch(`/products/${created.body.id}`, { isActive: false })).body).toMatchObject({ isActive: false, name: "新品" });
     const category = await post("/categories", { name: "分類", slug: `c-${randomUUID()}`, description: null, imageUrl: null, icon: "👕", bgColor: "bg-orange-50", isActive: true, sortOrder: 0 });
     expect(category.status, JSON.stringify(category.body)).toBe(201);

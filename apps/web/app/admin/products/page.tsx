@@ -285,7 +285,18 @@ export default function AdminProductsPage() {
         await createProduct(token, dto);
         showToast("商品已建立", "success");
       } else {
-        await updateProduct(token, editing.id, dto);
+        // 庫存與規格沒改就不送出，避免蓋掉編輯期間新訂單扣減的庫存
+        const { stock, variants, variantStock, ...rest } = dto;
+        const entries = (o: Record<string, number> = {}) => JSON.stringify(Object.entries(o).sort());
+        const stockChanged =
+          stock !== editing.stock ||
+          JSON.stringify(variants) !== JSON.stringify(editing.variants ?? []) ||
+          entries(variantStock) !== entries(editing.variantStock);
+        await updateProduct(
+          token,
+          editing.id,
+          stockChanged ? { ...rest, stock, variants, variantStock, expectedUpdatedAt: editing.updatedAt } : rest,
+        );
         showToast("商品已更新", "success");
       }
       setEditing(null);

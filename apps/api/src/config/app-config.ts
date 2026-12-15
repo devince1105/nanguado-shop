@@ -38,6 +38,7 @@ export type AppConfig = {
   /** 新訂單使用的金流；既有交易一律沿用原供應商 */
   paymentProvider: PaymentProviderCode;
   newebpay: ServiceConfig;
+  orderLimits: { perHour: number; openCod: number };
   warnings: string[];
 };
 
@@ -148,6 +149,14 @@ function resolveNewebpay(env: Env, isProduction: boolean): ServiceConfig {
   return { enabled: true, mode, merchantId, hashKey, hashIV, baseUrl: "https://ccore.newebpay.com" };
 }
 
+/** 正整數設定；未設定用預設值，格式錯誤則拒絕啟動，避免誤把限制關掉 */
+function positiveInt(env: Env, name: string, fallback: number, errors: string[]): number {
+  const raw = read(env, name);
+  if (!raw) return fallback;
+  if (!/^[1-9]\d{0,5}$/.test(raw)) errors.push(`${name} 必須是正整數`);
+  return Number(raw);
+}
+
 function checkUrl(name: string, value: string | undefined, isProduction: boolean, errors: string[]): string {
   if (!value) {
     if (isProduction) errors.push(`${name} 未設定`);
@@ -203,6 +212,11 @@ export function loadConfig(env: Env = process.env): AppConfig {
   // 預設金流不可用時不會自動改用另一家，線上付款直接停用
   if (paymentProvider === "newebpay" && !newebpay.enabled) warnings.push(`線上付款已停用：${newebpay.reason}`);
 
+  const orderLimits = {
+    perHour: positiveInt(env, "ORDER_MAX_PER_HOUR", 20, errors),
+    openCod: positiveInt(env, "COD_MAX_OPEN_ORDERS", 3, errors),
+  };
+
   if (errors.length) throw new ConfigError(`環境設定錯誤，拒絕啟動：\n- ${errors.join("\n- ")}`);
   return {
     appEnv,
@@ -215,6 +229,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
     ecpay,
     paymentProvider,
     newebpay,
+    orderLimits,
     warnings,
   };
 }

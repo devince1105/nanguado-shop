@@ -1,7 +1,7 @@
 import { PartialType } from "@nestjs/swagger";
 import type { ProductVariant } from "@repo/db";
 import { Type } from "class-transformer";
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsInt, IsISO8601, IsNotEmpty, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf, ValidateNested } from "class-validator";
 import { IsRecord, IsSafeLink, IsSlug, isStock, MayOmit } from "../../common/validation";
 
 class VariantDto implements ProductVariant {
@@ -46,4 +46,9 @@ export class CreateProductDto {
   @MayOmit() @IsBoolean()
   isActive?: boolean;
 }
-export class UpdateProductDto extends PartialType(CreateProductDto, { skipNullProperties: false }) {}
+export class UpdateProductDto extends PartialType(CreateProductDto, { skipNullProperties: false }) {
+  /** 調整庫存時帶入開啟編輯時的版本；期間若有異動則拒絕，避免蓋掉新訂單的扣減 */
+  @ValidateIf((o: UpdateProductDto) => o.expectedUpdatedAt !== undefined || o.stock !== undefined || o.variantStock !== undefined || o.variants !== undefined)
+  @IsISO8601({}, { message: "調整庫存需提供 expectedUpdatedAt" })
+  expectedUpdatedAt?: string;
+}

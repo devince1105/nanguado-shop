@@ -188,25 +188,6 @@ export class CartService {
     return this.getCart(item.cart.sessionId, item.cart.userId ?? undefined);
   }
 
-  /** 清空購物車（下單成功後使用） */
-  async clearCart(sessionId: string, userId?: string) {
-    const db = getDb();
-    let cart;
-    if (userId) {
-      cart = await db.query.carts.findFirst({
-        where: eq(carts.userId, userId),
-      });
-    } else if (sessionId) {
-      // 訪客路徑同樣排除會員購物車，避免無憑證請求清空會員的車
-      cart = await db.query.carts.findFirst({
-        where: and(eq(carts.sessionId, sessionId), isNull(carts.userId)),
-      });
-    }
-    if (cart) {
-      await db.delete(cartItems).where(eq(cartItems.cartId, cart.id));
-    }
-  }
-
   /** 合併訪客購物車到會員購物車 */
   async mergeCart(sessionId: string, userId: string) {
     if (!sessionId || !userId) return;
