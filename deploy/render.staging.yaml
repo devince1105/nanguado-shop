@@ -1,0 +1,31 @@
+# 藍新沙箱 staging API。說明見 docs/newebpay-staging.md。
+# 不含任何金鑰；sync: false 的值由 owner 在 Render 畫面輸入。
+# 請建立在「另一個 Render workspace」：免費時數由整個 workspace 共用，用完會連同正式 API 一起暫停。
+services:
+  - type: web
+    name: nanguado-shop-api-staging
+    runtime: docker
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    plan: free
+    region: singapore
+    branch: feat/newebpay-4-docs
+    autoDeployTrigger: "off"
+    envVars:
+      - { key: APP_ENV, value: staging }
+      - { key: PAYMENT_PROVIDER, value: newebpay }
+      - { key: NEWEBPAY_MODE, value: sandbox }
+      - { key: NEWEBPAY_METHODS, value: "credit,atm" }
+      - { key: NEWEBPAY_EXPIRE_DAYS, value: "1" }
+      - { key: NEWEBPAY_REFUND_API, value: "true" }
+      - { key: NEWEBPAY_REUSE_ORDER_NO, value: "true" }
+      - { key: JWT_SECRET, generateValue: true }
+      - { key: DATABASE_URL, sync: false }
+      - { key: API_BASE_URL, sync: false }
+      - { key: WEB_BASE_URL, sync: false }
+      - { key: NEWEBPAY_MERCHANT_ID, sync: false }
+      - { key: NEWEBPAY_HASH_KEY, sync: false }
+      - { key: NEWEBPAY_HASH_IV, sync: false }
+      - { key: RESEND_API_KEY, sync: false }
+      - { key: SMTP_FROM, sync: false }
+      - { key: ADMIN_ALERT_EMAIL, sync: false }

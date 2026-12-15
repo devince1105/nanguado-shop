@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
 import { getDb, orders, refunds } from "@repo/db";
-import { and, eq, gt, inArray, isNotNull } from "drizzle-orm";
+import { and, eq, gt, isNotNull } from "drizzle-orm";
 import { RateLimitService, type Limit } from "../auth/rate-limit.service";
 import { APP_CONFIG, type AppConfig } from "../config/app-config";
 import { MailService } from "../mail/mail.service";
@@ -41,7 +41,7 @@ export class PaymentAlertService implements OnModuleInit, OnModuleDestroy {
     const since = new Date(Date.now() - DAY_MS);
     const [flagged, unresolved, health] = await Promise.all([
       db.select({ id: orders.id, reason: orders.reviewReason, at: orders.reviewAt }).from(orders).where(and(isNotNull(orders.reviewReason), gt(orders.reviewAt, since))),
-      db.select({ id: refunds.id, orderId: refunds.orderId }).from(refunds).where(and(inArray(refunds.status, ["unknown"]), gt(refunds.updatedAt, since))),
+      db.select({ id: refunds.id, orderId: refunds.orderId }).from(refunds).where(and(eq(refunds.status, "unknown"), gt(refunds.updatedAt, since))),
       this.newebpay.queryHealth(),
     ]);
     const events = [

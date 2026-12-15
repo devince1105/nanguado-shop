@@ -35,14 +35,18 @@
 
 | 階段 | 內容 | PR |
 |---|---|---|
-| 0–3 | 規格核對、供應商能力設定、adapter、取號、退款、狀態機與安全測試 | `feat/newebpay-1-backend` |
-| 4 | 結帳、訂單付款狀態、ATM 繳費資訊 | `feat/newebpay-2-checkout` |
-| 5 | 後台交易、對帳、退款 | `feat/newebpay-3-admin` |
-| 6 | E2E、操作手冊、上線與回復程序 | `feat/newebpay-4-docs` |
+| 0–3 | 規格核對、供應商能力設定、adapter、取號、退款、狀態機與安全測試 | `feat/newebpay-1-backend`（#17） |
+| 4 | 結帳、訂單付款狀態、ATM 繳費資訊 | `feat/newebpay-2-checkout`（#18） |
+| 5 | 後台交易、對帳、退款 | `feat/newebpay-3-admin`（#19） |
+| 6–7 | **安全與業務邏輯修正**、重複付款、查詢治理、staging、上線與回復程序 | `feat/newebpay-4-docs`（#20） |
 
-操作、上線與回復程序見 [操作手冊](newebpay-runbook.md)。
+四個 PR 必須一起上線；#17～#19 單獨部署會缺少 #20 的修正。
+
+操作、上線與回復程序見 [操作手冊](newebpay-runbook.md)；沙箱環境見 [Staging](newebpay-staging.md)；API 網域見 [ADR 0005](adr/0005-api-domain.md)。
 
 ## 4. 仍待確認（手冊未載明）
+- 未送出的付款頁能否沿用同一組訂單編號（沙箱第 2、10 項）。
+- 查詢與退款 API 是否限制來源 IP。
 - `TRA10071` 的實際門檻，以及 NotifyURL 的重送間隔與來源 IP。
 - ATM 訂單的退款流程與手續費。
 - 同會員是否可同時使用藍新付款與綠界超商物流（技術上兩者獨立）。
