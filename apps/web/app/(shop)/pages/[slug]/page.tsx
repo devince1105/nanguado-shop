@@ -3,38 +3,16 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import ReactMarkdown from "react-markdown";
 import { getPage, isNotFound } from "@/lib/api";
+import { CONTENT_PAGES, NAV_GROUPS } from "@/lib/content-pages";
 import { Breadcrumbs } from "@/components/products/Breadcrumbs";
 
 type Props = { params: Promise<{ slug: string }> };
-
-/** 內容頁面導覽（分兩群組） */
-const NAV_GROUPS = [
-  {
-    heading: "關於我們",
-    items: [
-      { slug: "about", title: "品牌故事" },
-      { slug: "terms", title: "服務條款" },
-      { slug: "privacy", title: "隱私權及網站使用條款" },
-    ],
-  },
-  {
-    heading: "客服資訊",
-    items: [
-      { slug: "shopping-guide", title: "購物說明" },
-      { slug: "returns", title: "退換貨政策" },
-      { slug: "member-rights", title: "會員權益聲明" },
-      { slug: "contact", title: "聯絡我們" },
-    ],
-  },
-];
-
-const KNOWN = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.slug));
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   try {
     const page = await getPage(slug);
-    return { title: page.title };
+    return { title: page.title, alternates: { canonical: `/pages/${slug}` } };
   } catch (err) {
     return { title: isNotFound(err) ? "頁面不存在" : "暫時無法載入" };
   }
@@ -42,7 +20,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function ContentPage({ params }: Props) {
   const { slug } = await params;
-  if (!KNOWN.includes(slug)) notFound();
+  if (!CONTENT_PAGES.includes(slug)) notFound();
 
   let page;
   try {

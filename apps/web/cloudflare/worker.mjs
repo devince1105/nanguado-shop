@@ -5,7 +5,7 @@ import { checkPocAccess, withNoindex } from "./poc-gate.mjs";
 
 const worker = {
   async fetch(request, env, ctx) {
-    if (env.DEPLOY_STAGE === "local") return openNext.fetch(request, env, ctx);
+    if (env.DEPLOY_STAGE === "local" || env.DEPLOY_STAGE === "production") return openNext.fetch(request, env, ctx);
 
     const denied = await checkPocAccess(request, env.POC_BASIC_AUTH);
     if (denied) return denied;

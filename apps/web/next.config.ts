@@ -17,6 +17,14 @@ const nextConfig: NextConfig = {
         { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
       ],
     },
+    // 個人與後台頁面不收錄，也不可被任何中間層快取
+    ...["/admin", "/cart", "/checkout", "/member", "/orders", "/login", "/register", "/forgot-password"].map((path) => ({
+      source: `${path}/:rest*`,
+      headers: [
+        { key: "X-Robots-Tag", value: "noindex" },
+        { key: "Cache-Control", value: "private, no-store" },
+      ],
+    })),
   ],
   images: {
     // 商品圖為 placeholder（picsum），直接載入原圖即可

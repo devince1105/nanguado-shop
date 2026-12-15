@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { getBanners, getCategories, getProducts } from "@/lib/api";
@@ -5,6 +6,8 @@ import { ProductCard } from "@/components/products/ProductCard";
 import { ProductGridSkeleton } from "@/components/products/ProductGridSkeleton";
 import { HeroCarousel } from "@/components/home/HeroCarousel";
 import { getCategoryIcon, PRESET_BG_COLORS } from "@/lib/icons";
+
+export const metadata: Metadata = { alternates: { canonical: "/" } };
 
 async function FeaturedProducts() {
   const data = await getProducts({ limit: 8 }).catch(() => null);

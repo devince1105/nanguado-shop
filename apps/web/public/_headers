@@ -1,2 +1,6 @@
+# 只有 Cloudflare Workers 使用：靜態檔不經過 Next.js，須在此設定標頭
+/*
+  X-Content-Type-Options: nosniff
+  Strict-Transport-Security: max-age=63072000
 /_next/static/*
   Cache-Control: public, max-age=31536000, immutable

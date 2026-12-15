@@ -6,7 +6,7 @@ import reactHooks from "eslint-plugin-react-hooks";
 const nextStub = { rules: { "no-img-element": { create: () => ({}) } } };
 
 export default tseslint.config(
-  { ignores: ["**/dist/**", "**/.next/**", "**/node_modules/**", "**/next-env.d.ts", ".claude/**"] },
+  { ignores: ["**/dist/**", "**/.next/**", "**/.open-next/**", "**/.wrangler/**", "**/node_modules/**", "**/next-env.d.ts", ".claude/**"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

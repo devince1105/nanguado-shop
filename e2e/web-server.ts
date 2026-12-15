@@ -1,11 +1,14 @@
 import { resolve } from "path";
+import type { PlaywrightTestConfig } from "@playwright/test";
 import { SSR_API_KEY, WEB } from "./env";
 
 const cwd = resolve(__dirname, "../apps/web");
 const shared = { cwd, url: `${WEB}/login`, reuseExistingServer: false, timeout: 90_000 };
 
+type Server = Exclude<NonNullable<PlaywrightTestConfig["webServer"]>, readonly unknown[]>;
+
 /** E2E_RUNTIME=workers 時，以 Cloudflare Workers 執行環境跑同一套測試（需先執行 cf:build） */
-export const webServer =
+export const webServer: Server =
   process.env.E2E_RUNTIME === "workers"
     ? {
         ...shared,
