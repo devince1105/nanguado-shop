@@ -15,6 +15,16 @@ test("公開頁面可瀏覽且帶有安全標頭", async ({ page }) => {
   }
 });
 
+test("大量瀏覽時商品頁仍正常，查無商品才顯示不存在", async ({ page, request }) => {
+  // 超過一般訪客每分鐘 300 次的額度
+  for (let i = 0; i < 16; i++) {
+    const pages = await Promise.all(Array.from({ length: 20 }, () => request.get("/products/e2e-mug").then((r) => r.text())));
+    expect(pages.every((html) => html.includes("測試馬克杯") && !html.includes("商品不存在"))).toBe(true);
+  }
+  await page.goto("/products/no-such-product");
+  await expect(page).toHaveTitle(/商品不存在/);
+});
+
 test("登入後不會被導向外部網站", async ({ page }) => {
   await login(page, BUYER, "/.//evil.example");
   expect(new URL(page.url()).host).toBe("localhost:3000");

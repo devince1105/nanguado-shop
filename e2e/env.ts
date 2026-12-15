@@ -9,6 +9,8 @@ export const NEW_ADMIN = "new-admin@example.com";
 /** 會在測試中被升為管理員 */
 export const MEMBER = "member@example.com";
 
+export const SSR_API_KEY = "e2e-only-storefront-key-0123456789";
+
 const BLANK = ["RESEND_API_KEY", "SMTP_HOST", "SMTP_USER", "SMTP_PASS", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "GOOGLE_CLIENT_ID"];
 const KINDS = ["ECPAY", "ECPAY_LOGISTICS", "ECPAY_INVOICE", "NEWEBPAY"];
 
@@ -21,6 +23,7 @@ export const apiEnv: Record<string, string> = {
   JWT_SECRET: "test-only-0123456789-abcdefghijklmnopqrstuv",
   API_BASE_URL: API,
   WEB_BASE_URL: WEB,
+  SSR_API_KEY,
   PAYMENT_PROVIDER: "ecpay",
   INVOICE_ENABLED: "",
 };

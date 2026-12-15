@@ -18,14 +18,35 @@ const DEFAULT_SETTINGS: SiteSettings = {
 export const API_URL =
   process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+/** 確定查無資料；限流（429）或 API 故障不算，否則商品會被誤報為不存在 */
+export function isNotFound(err: unknown) {
+  return err instanceof ApiError && (err.status === 404 || err.status === 400);
+}
+
+/** 僅伺服器端有值：非 NEXT_PUBLIC_ 變數不會打包進瀏覽器 */
+function serverHeaders(): Record<string, string> {
+  const key = typeof window === "undefined" ? process.env.SSR_API_KEY : undefined;
+  return key ? { "x-ssr-key": key } : {};
+}
+
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_URL}/api/v1${path}`, {
     cache: "no-store",
     ...init,
+    headers: { ...serverHeaders(), ...init?.headers },
   });
   if (!res.ok) {
     const body = await res.json().catch(() => null);
-    throw new Error(body?.message ?? `API 請求失敗（${res.status}）`);
+    throw new ApiError(body?.message ?? `API 請求失敗（${res.status}）`, res.status);
   }
   return res.json();
 }
@@ -37,28 +58,17 @@ export type ProductQuery = {
   limit?: number;
 };
 
-export async function getProducts(
+/** 失敗時拋出錯誤，由呼叫端決定隱藏區塊或顯示錯誤頁 */
+export function getProducts(
   query: ProductQuery = {},
 ): Promise<ProductListResponse> {
-  try {
-    const params = new URLSearchParams();
-    if (query.category) params.set("category", query.category);
-    if (query.sort) params.set("sort", query.sort);
-    if (query.page) params.set("page", String(query.page));
-    if (query.limit) params.set("limit", String(query.limit));
-    const qs = params.toString();
-    return await apiFetch<ProductListResponse>(`/products${qs ? `?${qs}` : ""}`);
-  } catch {
-    return {
-      items: [],
-      pagination: {
-        page: 1,
-        limit: query.limit || 12,
-        total: 0,
-        totalPages: 0,
-      },
-    };
-  }
+  const params = new URLSearchParams();
+  if (query.category) params.set("category", query.category);
+  if (query.sort) params.set("sort", query.sort);
+  if (query.page) params.set("page", String(query.page));
+  if (query.limit) params.set("limit", String(query.limit));
+  const qs = params.toString();
+  return apiFetch<ProductListResponse>(`/products${qs ? `?${qs}` : ""}`);
 }
 
 export function getProduct(slug: string) {

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import ReactMarkdown from "react-markdown";
-import { getPage } from "@/lib/api";
+import { getPage, isNotFound } from "@/lib/api";
 import { Breadcrumbs } from "@/components/products/Breadcrumbs";
 
 type Props = { params: Promise<{ slug: string }> };
@@ -35,8 +35,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   try {
     const page = await getPage(slug);
     return { title: page.title };
-  } catch {
-    return { title: "頁面不存在" };
+  } catch (err) {
+    return { title: isNotFound(err) ? "頁面不存在" : "暫時無法載入" };
   }
 }
 
@@ -47,8 +47,9 @@ export default async function ContentPage({ params }: Props) {
   let page;
   try {
     page = await getPage(slug);
-  } catch {
-    notFound();
+  } catch (err) {
+    if (isNotFound(err)) notFound();
+    throw err;
   }
 
   return (

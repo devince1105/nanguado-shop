@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { getProduct } from "@/lib/api";
+import { getProduct, isNotFound } from "@/lib/api";
 import { Breadcrumbs } from "@/components/products/Breadcrumbs";
 import { ProductDetail } from "@/components/products/ProductDetail";
 import { ProductReviews } from "@/components/products/ProductReviews";
@@ -18,8 +18,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       title: product.name,
       description: product.description ?? undefined,
     };
-  } catch {
-    return { title: "商品不存在" };
+  } catch (err) {
+    return { title: isNotFound(err) ? "商品不存在" : "暫時無法載入" };
   }
 }
 
@@ -29,8 +29,9 @@ export default async function ProductPage({ params }: Props) {
   let product;
   try {
     product = await getProduct(slug);
-  } catch {
-    notFound();
+  } catch (err) {
+    if (isNotFound(err)) notFound();
+    throw err;
   }
 
   return (

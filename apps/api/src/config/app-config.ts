@@ -34,6 +34,8 @@ export type AppConfig = {
   /** CORS 白名單 */
   webOrigins: string[];
   clientIpHeader: string | null;
+  /** 前台伺服器讀取公開資料時的識別金鑰；未設定則與一般訪客同額度 */
+  ssrApiKey: string | null;
   ecpay: Record<ServiceKind, ServiceConfig>;
   /** 超商物流寄件人；沙箱固定使用假資料 */
   logisticsSender: { name: string; phone: string };
@@ -222,6 +224,9 @@ export function loadConfig(env: Env = process.env): AppConfig {
   // 預設金流不可用時不會自動改用另一家，線上付款直接停用
   if (paymentProvider === "newebpay" && !newebpay.enabled) warnings.push(`線上付款已停用：${newebpay.reason}`);
 
+  const ssrApiKey = read(env, "SSR_API_KEY") ?? null;
+  if (ssrApiKey && ssrApiKey.length < 32) errors.push("SSR_API_KEY 至少需 32 字元的亂數");
+
   const orderLimits = {
     perHour: positiveInt(env, "ORDER_MAX_PER_HOUR", 20, errors),
     openCod: positiveInt(env, "COD_MAX_OPEN_ORDERS", 3, errors),
@@ -236,6 +241,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
     webBaseUrl: webOrigins[0],
     webOrigins,
     clientIpHeader: read(env, "CLIENT_IP_HEADER")?.toLowerCase() ?? null,
+    ssrApiKey,
     ecpay,
     logisticsSender,
     paymentProvider,

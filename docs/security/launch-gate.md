@@ -9,8 +9,8 @@ PASS 指程式在測試環境通過，不代表已部署到正式站。
 | 項目 | 狀態 | 依據 |
 |---|---|---|
 | 型別檢查、ESLint、正式版建置 | PASS | CI `verify` |
-| 單元與整合測試 | PASS | 188 項（API 170、前台 18），使用真實 PostgreSQL |
-| 端對端測試 | PASS | 8 項，真實 Chrome：購物、選門市、付款通知、貨到付款、後台兩步驟驗證 |
+| 單元與整合測試 | PASS | 190 項（API 172、前台 18），使用真實 PostgreSQL |
+| 端對端測試 | PASS | 9 項，真實 Chrome：大量瀏覽、購物、選門市、付款通知、貨到付款、後台兩步驟驗證 |
 | 登入、Session 撤銷、帳號復原 | PASS | `auth.test.ts` |
 | 權限：會員看不到他人資料、後台路由全數受保護 | PASS | `validation.test.ts` 自動比對所有後台路由 |
 | 付款通知：偽造簽章、竄改金額、重送 | PASS | `payments.test.ts`、`checkout.spec.ts` |
@@ -42,7 +42,7 @@ PASS 指程式在測試環境通過，不代表已部署到正式站。
 | Render 環境變數 | BLOCKED | [環境清單](environment-inventory.md)；缺少必要設定時 API 會拒絕啟動 |
 | 備份並套用 migration 0000–0003 | BLOCKED | [流程](README.md) |
 | 寄信功能 | BLOCKED | 管理員設定兩步驟驗證時需要收信 |
-| 確認 API 看到的是真實 IP | BLOCKED | 部署後查看後台環境資訊，必要時設定 `CLIENT_IP_HEADER` |
+| 確認 API 看到的是真實 IP | BLOCKED | 部署後查看後台環境資訊，必要時設定 `CLIENT_IP_HEADER`；須先設定 [`SSR_API_KEY`](environment-inventory.md) |
 | Google 登入 | BLOCKED | 需在預覽站以真實帳號測試 |
 | GitHub、Neon、R2、各平台兩步驟驗證 | BLOCKED | [清單](supply-chain.md) |
 | 隱私權政策與退換貨條款 | BLOCKED | 需由法律專業人士審閱 |
@@ -50,7 +50,7 @@ PASS 指程式在測試環境通過，不代表已部署到正式站。
 
 ## 部署順序
 1. 更換管理員密碼，備份資料庫
-2. 設定 Render 環境變數
+2. 設定 Render 環境變數，並在 Vercel 設定相同的 `SSR_API_KEY`
 3. 套用 migration（只新增，舊版程式仍可運作）
 4. 依序合併 PR，前後端一起部署（**所有人會被登出**）
 5. 管理員登入並設定兩步驟驗證，保存復原碼
