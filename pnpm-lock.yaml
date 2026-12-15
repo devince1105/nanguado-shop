@@ -8,6 +8,11 @@ overrides:
   next>postcss: ^8.5.23
   '@esbuild-kit/core-utils>esbuild': ^0.25.12
 
+patchedDependencies:
+  next@15.5.29:
+    hash: 2c62ba14bd940c7d69235b46e0c79f0c02437a60bad98ce9f5daaa86eb72f3e2
+    path: patches/next@15.5.29.patch
+
 importers:
 
   .:
@@ -150,7 +155,7 @@ importers:
         version: 1.88.0(@types/react@19.3.3)(react@19.3.1)
       next:
         specifier: ^15.5.29
-        version: 15.5.29(@babel/core@7.29.17)(@playwright/test@1.65.2)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 15.5.29(patch_hash=2c62ba14bd940c7d69235b46e0c79f0c02437a60bad98ce9f5daaa86eb72f3e2)(@babel/core@7.29.17)(@playwright/test@1.65.2)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react:
         specifier: ^19.1.0
         version: 19.3.1
@@ -7236,7 +7241,7 @@ snapshots:
 
   neo-async@2.6.2: {}
 
-  next@15.5.29(@babel/core@7.29.17)(@playwright/test@1.65.2)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+  next@15.5.29(patch_hash=2c62ba14bd940c7d69235b46e0c79f0c02437a60bad98ce9f5daaa86eb72f3e2)(@babel/core@7.29.17)(@playwright/test@1.65.2)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
       '@next/env': 15.5.29
       '@swc/helpers': 0.5.15

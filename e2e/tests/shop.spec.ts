@@ -64,3 +64,23 @@ test("管理員只有密碼時看不到後台內容", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "設定兩步驟驗證" })).toBeVisible();
   await expect(page.getByText("訂單管理")).toHaveCount(0);
 });
+
+test("腳本載入順序不同時，頁面不會被判定不符而重繪", async ({ browser }) => {
+  // React 的競爭問題，以 patches/ 內的補丁修正。未修正時，錯誤頁腳本晚 40 ms 到達約有一半機率發生
+  const errors: string[] = [];
+  for (const path of ["/cart", "/login"]) {
+    for (let i = 0; i < 12; i++) {
+      const context = await browser.newContext();
+      const page = await context.newPage();
+      page.on("pageerror", (e) => errors.push(`${path}: ${e.message}`));
+      await page.route(/\/chunks\/app\/.*\/error-/, async (route) => {
+        await new Promise((done) => setTimeout(done, 40));
+        await route.continue();
+      });
+      await page.goto(path);
+      await page.waitForTimeout(150);
+      await context.close();
+    }
+  }
+  expect(errors).toEqual([]);
+});
