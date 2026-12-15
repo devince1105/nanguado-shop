@@ -2,7 +2,7 @@ import {
   Body,
   Controller,
   Get,
-  NotFoundException,
+  HttpCode,
   Param,
   Post,
   UseGuards,
@@ -35,16 +35,19 @@ export class OrdersController {
   // 需登入，且只能查自己的訂單（防止靠 id 存取他人訂單/個資的 IDOR）
   @Get(":id")
   @UseGuards(AuthGuard)
-  async getById(
+  getById(
     @Param("id") id: string,
     @CurrentUser() user: { userId: string },
   ) {
-    const order = await this.ordersService.getById(id);
-    if (order.userId !== user.userId) {
-      // 回 404 而非 403，避免洩漏訂單是否存在
-      throw new NotFoundException(`找不到訂單：${id}`);
-    }
-    return order;
+    return this.ordersService.getForCustomer(id, user.userId);
+  }
+
+  /** 向金流商查詢最新付款狀態後回傳訂單 */
+  @Post(":id/payment/refresh")
+  @HttpCode(200)
+  @UseGuards(AuthGuard)
+  refreshPayment(@Param("id") id: string, @CurrentUser() user: { userId: string }) {
+    return this.ordersService.refreshPayment(id, user.userId);
   }
 
   @Post(":id/repay")

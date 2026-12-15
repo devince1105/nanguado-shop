@@ -112,8 +112,9 @@ export type Order = {
   shippingFee: number;
   /** 建單回應才有：付款表單 */
   payment?: PaymentForm;
-  /** 訂單列表才有：是否可重新付款 */
+  /** 會員查詢自己的訂單時才有 */
   canRepay?: boolean;
+  paymentInfo?: PaymentInfo;
   /** 線上付款期限；逾期未付款會自動取消 */
   stockHoldExpiresAt?: string | null;
   /** payment_expired / uncollected；人工取消為 null */
@@ -136,6 +137,11 @@ export function calcShippingFee(subtotal: number): number {
 }
 
 /** 付款表單資料（由後端依金流商產生，前端隱藏 form submit） */
+export type PaymentMethodOption = { id: string; label: string; min: number; max: number | null; deferred: boolean };
+export type PaymentState = "awaiting" | "issued" | "confirming" | "failed" | "expired" | "cancelled" | "paid" | "refunding" | "refunded" | "cod";
+export type PaymentInstructions = { bankCode?: string; account?: string; code?: string; barcodes?: string[]; expiresAt: string };
+export type PaymentInfo = { state: PaymentState; label: string | null; instructions: PaymentInstructions | null };
+
 export type PaymentForm = {
   action: string;
   params: Record<string, string>;

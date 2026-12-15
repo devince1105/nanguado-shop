@@ -284,6 +284,54 @@ describe("ATM 取號", () => {
   });
 });
 
+describe("訂單頁付款狀態", () => {
+  const view = async (o: Placed, token: string) => (await t.call("get", `/orders/${o.id}`, { token }).expect(200)).body;
+  const refresh = (o: Placed, token: string) => t.call("post", `/orders/${o.id}/payment/refresh`, { token });
+
+  it("信用卡：待付款 → 確認中 → 已付款；不透露供應商", async () => {
+    const { o, token } = await place();
+    const states: unknown[] = [];
+    const look = async () => {
+      const v = await view(o, token);
+      states.push([v.paymentInfo.state, v.canRepay]);
+      expect(JSON.stringify(v)).not.toMatch(/newebpay|MS127874575/);
+    };
+    await look();
+    await send("return", paid(o));
+    await look();
+    await send("notify", paid(o));
+    await look();
+    expect(states).toEqual([["awaiting", true], ["confirming", false], ["paid", false]]);
+  });
+  it("ATM：顯示繳費資訊，列表與明細一致；付款失敗可重試", async () => {
+    const { o, token } = await place("atm");
+    await send("customer", issued(o));
+    expect(await view(o, token)).toMatchObject({ canRepay: false, paymentInfo: { state: "issued", label: "ATM 轉帳", instructions: { bankCode: "031", account: "9900012345678" } } });
+    expect((await t.call("get", "/orders", { token })).body[0]).toMatchObject({ canRepay: false, paymentInfo: { state: "issued" } });
+    const card = await place();
+    await send("notify", sealed({ Status: "MPG03009", Message: "授權失敗", Result: result(card.o) })).expect(200);
+    expect(await view(card.o, card.token)).toMatchObject({ canRepay: true, paymentInfo: { state: "failed" } });
+  });
+  it("更新狀態：未到過付款頁的訂單不查詢；已返回者查詢後入帳；他人不可使用", async () => {
+    const { o, token } = await place();
+    const calls = gateway((_, b) => queried(b));
+    expect((await refresh(o, token).expect(200)).body.paymentInfo.state).toBe("awaiting");
+    expect(calls).toHaveLength(0);
+    await send("return", paid(o));
+    await refresh(o, await tokenFor(t, await createUser())).expect(404);
+    expect((await refresh(o, token).expect(200)).body.paymentInfo.state).toBe("paid");
+    expect(calls).toHaveLength(1);
+  });
+  it("取消後的款項顯示退款中，全額退回後為已退款", async () => {
+    const { o, token } = await place();
+    await send("notify", paid(o));
+    await t.call("patch", `/admin/orders/${o.id}/status`, { token: admin, body: { status: "cancelled" } }).expect(200);
+    expect((await view(o, token)).paymentInfo.state).toBe("refunding");
+    await getDb().update(paymentAttempts).set({ refundedAmount: 1000 }).where(eq(paymentAttempts.orderId, o.id));
+    expect((await view(o, token)).paymentInfo.state).toBe("refunded");
+  });
+});
+
 describe("查詢與額度", () => {
   it("付款頁失效後查無交易：標為 expired 且不再查詢", async () => {
     const { o, p, token } = await place();

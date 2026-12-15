@@ -1,6 +1,6 @@
 import { resolve } from "path";
 import { defineConfig } from "@playwright/test";
-import { API, apiEnv, SSR_API_KEY, WEB } from "./env";
+import { API, apiEnv, SSR_API_KEY, WEB, WEB_PORT } from "./env";
 
 const root = resolve(__dirname, "..");
 
@@ -15,6 +15,6 @@ export default defineConfig({
   use: { baseURL: WEB, channel: "chrome", locale: "zh-TW", trace: "off" },
   webServer: [
     { command: `node --require ${resolve(__dirname, "block-network.cjs")} dist/main.js`, cwd: resolve(root, "apps/api"), url: `${API}/api/v1/payments/options`, env: apiEnv, reuseExistingServer: false },
-    { command: "npx next start -p 3000", cwd: resolve(root, "apps/web"), url: `${WEB}/login`, env: { NODE_ENV: "production", SSR_API_KEY }, reuseExistingServer: false },
+    { command: `npx next start -p ${WEB_PORT}`, cwd: resolve(root, "apps/web"), url: `${WEB}/login`, env: { NODE_ENV: "production", SSR_API_KEY }, reuseExistingServer: false },
   ],
 });

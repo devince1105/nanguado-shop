@@ -1,5 +1,5 @@
 import { expect, test } from "./helpers";
-import { BUYER, NEW_ADMIN, SSR_API_KEY } from "../env";
+import { BUYER, NEW_ADMIN, SSR_API_KEY, WEB } from "../env";
 import { login } from "./helpers";
 
 test("公開頁面可瀏覽且帶有安全標頭", async ({ page }) => {
@@ -49,14 +49,14 @@ test("前台金鑰不會出現在 HTML、RSC、JS 或 source map", async ({ page
 
 test("登入後不會被導向外部網站", async ({ page }) => {
   await login(page, BUYER, "/.//evil.example");
-  expect(new URL(page.url()).host).toBe("localhost:3000");
+  expect(new URL(page.url()).host).toBe(new URL(WEB).host);
 });
 
 test("一般會員與訪客不能進入後台", async ({ page }) => {
   await page.goto("/admin");
   await page.waitForURL(/\/login/);
   await login(page, BUYER, "/admin");
-  await page.waitForURL("http://localhost:3000/");
+  await page.waitForURL(`${WEB}/`);
 });
 
 test("管理員只有密碼時看不到後台內容", async ({ page }) => {
