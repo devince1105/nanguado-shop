@@ -21,8 +21,10 @@ export function configureApp(app: NestExpressApplication): AppConfig {
   );
   // 只信任最外層 1 層代理附加的 X-Forwarded-For
   app.set("trust proxy", 1);
+  app.useBodyParser("json", { limit: "256kb" });
+  app.useBodyParser("urlencoded", { limit: "64kb", extended: true, parameterLimit: 200 });
   app.setGlobalPrefix("api/v1");
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: false, transform: true }));
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
   app.enableCors({
     origin: config.webOrigins,
     // 以 Authorization 標頭認證，不使用 cookie

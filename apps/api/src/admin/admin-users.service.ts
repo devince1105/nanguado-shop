@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { getDb, users, orders, carts, reviews } from "@repo/db";
+import { likePattern, paging } from "../common/validation";
 import { SessionService } from "../auth/session.service";
 import { and, count, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
 
@@ -22,12 +23,11 @@ export class AdminUsersService {
   /** 會員列表：分頁 + Email/姓名搜尋，附訂單數與已付款消費總額（不回傳 passwordHash） */
   async list(query: AdminUserQuery) {
     const db = getDb();
-    const page = Math.max(1, query.page ?? 1);
-    const limit = Math.min(100, Math.max(1, query.limit ?? 20));
+    const { page, limit } = paging(query.page, query.limit, 20, 100);
 
     const conditions: SQL[] = [];
-    if (query.search?.trim()) {
-      const keyword = `%${query.search.trim()}%`;
+    const keyword = likePattern(query.search);
+    if (keyword) {
       conditions.push(
         or(ilike(users.email, keyword), ilike(users.name, keyword))!,
       );

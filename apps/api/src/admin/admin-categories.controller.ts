@@ -10,10 +10,8 @@ import {
 } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { AdminGuard } from "../auth/admin.guard";
-import {
-  CategoriesService,
-  type CategoryDto,
-} from "../categories/categories.service";
+import { CategoryDto, UpdateCategoryDto } from "../categories/dto/category.dto";
+import { CategoriesService } from "../categories/categories.service";
 
 @ApiTags("Admin - Categories")
 @ApiBearerAuth()
@@ -33,7 +31,7 @@ export class AdminCategoriesController {
   }
 
   @Patch(":id")
-  update(@Param("id") id: string, @Body() dto: Partial<CategoryDto>) {
+  update(@Param("id") id: string, @Body() dto: UpdateCategoryDto) {
     return this.categoriesService.update(id, dto);
   }
 

@@ -7,10 +7,8 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
-import {
-  ReviewsService,
-  type CreateReviewDto,
-} from "./reviews.service";
+import { CreateReviewDto } from "./create-review.dto";
+import { ReviewsService } from "./reviews.service";
 import { AuthGuard } from "../auth/auth.guard";
 import { CurrentUser } from "../auth/current-user.decorator";
 

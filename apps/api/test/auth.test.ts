@@ -95,16 +95,17 @@ describe("不洩漏帳號是否存在", () => {
 });
 
 describe("註冊與登入", () => {
-  const signUp = async (password = PASSWORD) => {
+  const signUp = async (password = PASSWORD, extra = {}) => {
     const email = `new-${randomUUID()}@example.com`;
     await t.call("post", "/auth/send-verification", { body: { email } }).expect(201);
     await vi.waitFor(() => expect(mailFor(email)).toHaveLength(1));
-    return t.call("post", "/auth/register", { body: { email, password, name: "新會員", code: codeFrom(mailFor(email)[0]), role: "admin" } });
+    return t.call("post", "/auth/register", { body: { email, password, name: "新會員", code: codeFrom(mailFor(email)[0]), ...extra } });
   };
   it("註冊後即登入，且無法自行指定角色", async () => {
     const res = await signUp();
     expect(res.status).toBe(201);
     expect(res.body.user.role).toBe("customer");
+    expect((await signUp(PASSWORD, { role: "admin" })).status).toBe(400);
     await t.call("get", "/auth/me", { token: res.body.token }).expect(200);
   });
   it("拒絕弱密碼", async () => expect((await signUp("password123")).status).toBe(400));

@@ -12,7 +12,6 @@ import {
   paymentAttempts,
   refunds,
   type Order,
-  type SelectedVariant,
   type Tx,
 } from "@repo/db";
 import { and, count, desc, eq, type SQL } from "drizzle-orm";
@@ -23,6 +22,9 @@ import { OrderJobsService } from "../payments/order-jobs.service";
 import { PaymentTransactionService } from "../payments/payment-transaction.service";
 import { generateMerchantTradeNo } from "../payments/trade-no";
 import { EcpayInvoiceService } from "../ecpay/ecpay-invoice.service";
+
+import type { CreateOrderDto } from "./dto/create-order.dto";
+import { paging } from "../common/validation";
 
 /** 滿 NT$1,000 免運，未滿收 NT$60 */
 const FREE_SHIPPING_THRESHOLD = 1000;
@@ -41,34 +43,6 @@ export function calcShippingFee(subtotal: number): number {
   return subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : SHIPPING_FEE;
 }
 
-export type CreateOrderDto = {
-  /** 會員 ID */
-  userId?: string;
-  /** 提供 sessionId 時，從該購物車取得下單商品並於成功後清空 */
-  sessionId?: string;
-  /** 或直接指定商品（直接購買） */
-  items?: {
-    productId: string;
-    quantity: number;
-    selectedVariant?: SelectedVariant | null;
-  }[];
-  recipientName: string;
-  recipientPhone: string;
-  recipientEmail: string;
-  recipientAddress?: string;
-  shippingType?: "home" | "cvs";
-  cvsStoreId?: string;
-  cvsStoreName?: string;
-  cvsStoreAddress?: string;
-  cvsSubType?: string;
-  invoiceType?: "individual" | "carrier" | "company" | "donate";
-  carrierType?: "member" | "mobile" | "natural";
-  carrierNum?: string;
-  companyTaxId?: string;
-  companyTitle?: string;
-  donationCode?: string;
-  paymentMethod?: "credit_card" | "cvs_cod";
-};
 
 /**
  * 後台可執行的狀態轉換。已取消為終點，需重新下單。
@@ -110,14 +84,8 @@ export class OrdersService {
     private readonly ecpayLogisticsService: EcpayLogisticsService,
   ) {}
 
-  async create(dto: CreateOrderDto) {
+  async create(dto: CreateOrderDto & { userId: string }) {
     const shippingType = dto.shippingType || "home";
-    const requiredFields = ["recipientName", "recipientPhone", "recipientEmail"] as const;
-    for (const field of requiredFields) {
-      if (!dto?.[field]) {
-        throw new BadRequestException(`缺少必填欄位：${field}`);
-      }
-    }
 
     // 發票校驗與格式校驗
     const invoiceType = dto.invoiceType || "individual";
@@ -192,9 +160,6 @@ export class OrdersService {
       }));
     } else {
       throw new BadRequestException("請提供 userId、sessionId 或 items");
-    }
-    if (lineItems.some((i) => !Number.isInteger(i.quantity) || i.quantity < 1)) {
-      throw new BadRequestException("商品數量不正確");
     }
 
     const isCod = dto.paymentMethod === "cvs_cod";
@@ -336,8 +301,7 @@ export class OrdersService {
     limit?: number;
   }) {
     const db = getDb();
-    const page = Math.max(1, query.page ?? 1);
-    const limit = Math.min(100, Math.max(1, query.limit ?? 20));
+    const { page, limit } = paging(query.page, query.limit, 20, 100);
 
     const conditions: SQL[] = [];
     if (query.status) {

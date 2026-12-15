@@ -8,17 +8,14 @@ import {
   carts,
   cartItems,
   products,
-  type SelectedVariant,
 } from "@repo/db";
 import { and, eq, isNull } from "drizzle-orm";
 
-export type AddCartItemDto = {
-  sessionId: string;
-  productId: string;
-  quantity?: number;
-  selectedVariant?: SelectedVariant | null;
-  userId?: string;
-};
+import type { AddCartItemDto } from "./dto/cart.dto";
+
+/** 購物車擁有者：會員以登入身分，訪客以 sessionId */
+type Owner = { userId?: string; sessionId?: string };
+const MAX_LINES = 100;
 
 @Injectable()
 export class CartService {
@@ -86,11 +83,8 @@ export class CartService {
   }
 
   /** 加入商品；相同商品＋相同規格則累加數量（不超過庫存） */
-  async addItem(dto: AddCartItemDto) {
-    if (!dto?.sessionId || !dto?.productId) {
-      throw new BadRequestException("sessionId、productId 為必填欄位");
-    }
-    const quantity = Math.max(1, dto.quantity ?? 1);
+  async addItem(dto: AddCartItemDto & { userId?: string }) {
+    const quantity = dto.quantity ?? 1;
     const db = getDb();
 
     const product = await db.query.products.findFirst({
@@ -131,6 +125,7 @@ export class CartService {
         .set({ quantity: newQuantity })
         .where(eq(cartItems.id, existing.id));
     } else {
+      if (cart.items.length >= MAX_LINES) throw new BadRequestException("購物車品項已達上限");
       await db.insert(cartItems).values({
         cartId: cart.id,
         productId: dto.productId,
@@ -147,19 +142,21 @@ export class CartService {
     return this.getCart(dto.sessionId, dto.userId);
   }
 
-  /** 更新購物車項目數量 */
-  async updateItem(itemId: string, quantity: number) {
-    if (!Number.isInteger(quantity) || quantity < 1) {
-      throw new BadRequestException("quantity 必須為大於 0 的整數");
-    }
-    const db = getDb();
-    const item = await db.query.cartItems.findFirst({
+  /** 取得項目並確認擁有權；不符時與不存在回應相同 */
+  private async ownedItem(itemId: string, { userId, sessionId }: Owner) {
+    const item = await getDb().query.cartItems.findFirst({
       where: eq(cartItems.id, itemId),
-      with: { product: true },
+      with: { product: true, cart: true },
     });
-    if (!item) {
-      throw new NotFoundException("找不到購物車項目");
-    }
+    const owned = item && (item.cart.userId ? item.cart.userId === userId : !!sessionId && item.cart.sessionId === sessionId);
+    if (!owned) throw new NotFoundException("找不到購物車項目");
+    return item;
+  }
+
+  /** 更新購物車項目數量 */
+  async updateItem(itemId: string, quantity: number, owner: Owner) {
+    const db = getDb();
+    const item = await this.ownedItem(itemId, owner);
     let maxStock = item.product?.stock ?? 0;
     const hasVariantStock = item.product?.variantStock && Object.keys(item.product.variantStock).length > 0;
     if (hasVariantStock && item.product && item.product.variants && item.product.variants.length > 0 && item.selectedVariant) {
@@ -179,27 +176,16 @@ export class CartService {
       .set({ quantity })
       .where(eq(cartItems.id, itemId));
 
-    const cart = await db.query.carts.findFirst({
-      where: eq(carts.id, item.cartId),
-    });
-    return this.getCart(cart!.sessionId, cart!.userId ?? undefined);
+    return this.getCart(item.cart.sessionId, item.cart.userId ?? undefined);
   }
 
   /** 移除購物車項目 */
-  async removeItem(itemId: string) {
+  async removeItem(itemId: string, owner: Owner) {
     const db = getDb();
-    const item = await db.query.cartItems.findFirst({
-      where: eq(cartItems.id, itemId),
-    });
-    if (!item) {
-      throw new NotFoundException("找不到購物車項目");
-    }
+    const item = await this.ownedItem(itemId, owner);
     await db.delete(cartItems).where(eq(cartItems.id, itemId));
 
-    const cart = await db.query.carts.findFirst({
-      where: eq(carts.id, item.cartId),
-    });
-    return this.getCart(cart!.sessionId, cart!.userId ?? undefined);
+    return this.getCart(item.cart.sessionId, item.cart.userId ?? undefined);
   }
 
   /** 清空購物車（下單成功後使用） */
@@ -233,7 +219,8 @@ export class CartService {
     if (!userCart) {
       // 如果會員沒有購物車，可以直接把訪客購物車綁定給他
       const guestCart = await db.query.carts.findFirst({
-        where: eq(carts.sessionId, sessionId),
+        // 只合併尚未屬於任何會員的購物車，避免取得他人的購物車
+      where: and(eq(carts.sessionId, sessionId), isNull(carts.userId)),
       });
       if (guestCart) {
         await db
@@ -246,7 +233,8 @@ export class CartService {
 
     // 如果會員已有購物車，且有訪客購物車，則合併商品項目
     const guestCart = await db.query.carts.findFirst({
-      where: eq(carts.sessionId, sessionId),
+      // 只合併尚未屬於任何會員的購物車，避免取得他人的購物車
+      where: and(eq(carts.sessionId, sessionId), isNull(carts.userId)),
     });
     if (!guestCart || guestCart.id === userCart.id) {
       return;

@@ -12,6 +12,8 @@ import {
 import { getDb, media } from "@repo/db";
 import { and, desc, eq, ilike, sql } from "drizzle-orm";
 import { randomUUID } from "crypto";
+import { likePattern, paging } from "../common/validation";
+import { detectImage } from "./image-type";
 
 /** 由 FileInterceptor（multer 記憶體儲存）提供的檔案結構 */
 export interface UploadedImage {
@@ -21,13 +23,6 @@ export interface UploadedImage {
   buffer: Buffer;
 }
 
-const ALLOWED_MIME = new Map<string, string>([
-  ["image/jpeg", "jpg"],
-  ["image/png", "png"],
-  ["image/webp", "webp"],
-  ["image/gif", "gif"],
-  ["image/avif", "avif"],
-]);
 const MAX_SIZE = 10 * 1024 * 1024; // 10MB
 
 @Injectable()
@@ -56,8 +51,9 @@ export class MediaService {
   /** 上傳一張圖片到 R2，並在 media 表建立記錄 */
   async upload(file: UploadedImage, prefix = "media", folder?: string | null) {
     if (!file) throw new BadRequestException("未收到檔案");
-    const ext = ALLOWED_MIME.get(file.mimetype);
-    if (!ext) {
+    // 以實際內容判斷格式，拒絕偽裝成圖片的 HTML / SVG
+    const type = detectImage(file.buffer);
+    if (!type) {
       throw new BadRequestException("僅接受 JPG / PNG / WebP / GIF / AVIF 圖片");
     }
     if (file.size > MAX_SIZE) {
@@ -73,13 +69,13 @@ export class MediaService {
     }
 
     const safePrefix = prefix.replace(/[^a-z0-9-]/gi, "") || "media";
-    const key = `${safePrefix}/${randomUUID()}.${ext}`;
+    const key = `${safePrefix}/${randomUUID()}.${type.ext}`;
     await this.client.send(
       new PutObjectCommand({
         Bucket: bucket,
         Key: key,
         Body: file.buffer,
-        ContentType: file.mimetype,
+        ContentType: type.mime,
       }),
     );
 
@@ -91,10 +87,10 @@ export class MediaService {
         key,
         url,
         filename: file.originalname?.slice(0, 512) || key,
-        mimeType: file.mimetype,
+        mimeType: type.mime,
         size: file.size,
         prefix: safePrefix,
-        folder: folder?.trim() || null,
+        folder: folder?.trim().slice(0, 100) || null,
       })
       .returning();
     return row;
@@ -109,11 +105,11 @@ export class MediaService {
     tag?: string;
   }) {
     const db = getDb();
-    const page = Math.max(1, params.page ?? 1);
-    const limit = Math.min(50, Math.max(1, params.limit ?? 24));
+    const { page, limit } = paging(params.page, params.limit, 24, 50);
 
     const conds = [];
-    if (params.search) conds.push(ilike(media.filename, `%${params.search}%`));
+    const keyword = likePattern(params.search);
+    if (keyword) conds.push(ilike(media.filename, keyword));
     if (params.folder === "__none__") conds.push(sql`${media.folder} is null`);
     else if (params.folder) conds.push(eq(media.folder, params.folder));
     if (params.tag) {

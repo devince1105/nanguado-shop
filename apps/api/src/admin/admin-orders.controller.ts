@@ -10,7 +10,13 @@ import {
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { AdminGuard } from "../auth/admin.guard";
 import { CurrentUser } from "../auth/current-user.decorator";
-import { OrdersService } from "../orders/orders.service";
+import { IsIn } from "class-validator";
+import { ORDER_STATUSES, OrdersService } from "../orders/orders.service";
+
+class SetStatusDto {
+  @IsIn(ORDER_STATUSES)
+  status!: string;
+}
 
 @ApiTags("Admin - Orders")
 @ApiBearerAuth()
@@ -35,10 +41,10 @@ export class AdminOrdersController {
   @Patch(":id/status")
   updateStatus(
     @Param("id") id: string,
-    @Body() body: { status: string },
+    @Body() body: SetStatusDto,
     @CurrentUser() admin: { userId: string },
   ) {
-    return this.ordersService.updateStatus(id, body?.status, admin.userId);
+    return this.ordersService.updateStatus(id, body.status, admin.userId);
   }
 
   @Patch(":id/void-invoice")

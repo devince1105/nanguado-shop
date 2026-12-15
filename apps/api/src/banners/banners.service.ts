@@ -2,15 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from "@nestjs/comm
 import { getDb, banners } from "@repo/db";
 import { asc, desc, eq } from "drizzle-orm";
 
-export type BannerDto = {
-  imageUrl?: string;
-  title?: string;
-  subtitle?: string | null;
-  linkUrl?: string | null;
-  linkLabel?: string | null;
-  sortOrder?: number;
-  isActive?: boolean;
-};
+import type { BannerDto } from "./dto/banner.dto";
 
 @Injectable()
 export class BannersService {

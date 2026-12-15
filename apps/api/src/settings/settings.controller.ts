@@ -1,7 +1,23 @@
 import { Body, Controller, Get, Patch, UseGuards } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { AdminGuard } from "../auth/admin.guard";
-import { SettingsService, type SiteSettings } from "./settings.service";
+import { IsString, MaxLength } from "class-validator";
+import { MayOmit } from "../common/validation";
+import { SettingsService } from "./settings.service";
+
+class UpdateSettingsDto {
+  @MayOmit() @IsString() @MaxLength(100)
+  shopName?: string;
+
+  @MayOmit() @IsString() @MaxLength(200)
+  shopTagline?: string;
+
+  @MayOmit() @IsString() @MaxLength(16)
+  shopEmoji?: string;
+
+  @MayOmit() @IsString() @MaxLength(1000)
+  shopDescription?: string;
+}
 
 @ApiTags("Settings")
 @Controller("settings")
@@ -28,7 +44,7 @@ export class AdminSettingsController {
   }
 
   @Patch()
-  update(@Body() dto: Partial<SiteSettings>) {
+  update(@Body() dto: UpdateSettingsDto) {
     return this.settingsService.update(dto);
   }
 }
