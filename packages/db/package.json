@@ -9,10 +9,10 @@
     "push": "echo '請改用 pnpm --filter @repo/db migrate（可審查的 SQL migration）' && exit 1",
     "seed": "tsx src/seed.ts",
     "seed:admin": "tsx src/seed-admin.ts",
-    "backfill:payment-attempts": "tsx src/backfill-payment-attempts.ts",
     "lint": "tsc --noEmit",
     "generate": "drizzle-kit generate --config drizzle.generate.config.ts",
-    "migrate": "tsx src/migrate-cli.ts"
+    "migrate": "tsx src/migrate-cli.ts",
+    "reconcile": "tsx src/migrate-cli.ts --reconcile"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.2",
