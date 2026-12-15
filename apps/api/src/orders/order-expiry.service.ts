@@ -2,7 +2,7 @@ import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@ne
 import { getDb, orders, paymentAttempts, paymentEvents } from "@repo/db";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { InventoryService } from "../inventory/inventory.service";
-import { PaymentTransactionService } from "../payments/payment-transaction.service";
+import { PaymentTransactionService, UNPAID_OUTCOMES } from "../payments/payment-transaction.service";
 import { TradeUnknownError } from "../payments/payment.types";
 
 /** 期限後再等 5 分鐘，讓正在付款的客人完成 */
@@ -61,7 +61,7 @@ export class OrderExpiryService implements OnModuleInit, OnModuleDestroy {
     try {
       for (const attempt of attempts) {
         const outcome = await this.payments.reconcile(attempt);
-        if (!["pending", "failed"].includes(outcome)) return;
+        if (!UNPAID_OUTCOMES.includes(outcome)) return;
         // 供應商曾通知「結果待確認」，而查詢也還沒有定論：不可視為未付款
         const waiting =
           outcome === "pending" &&

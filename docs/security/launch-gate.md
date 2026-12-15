@@ -32,9 +32,11 @@ PASS 指程式在測試環境通過，不代表已部署到正式站。
 | 綠界沙箱：建立物流單 | BLOCKED | 同上；Cloudflare 評估時以舊版程式驗證過 |
 | 正式綠界金流、物流 | BLOCKED | 需要正式商店金鑰與小額實測 |
 | 電子發票 | NOT APPLICABLE | 目前停用；啟用前須另行驗收 |
-| 藍新金流 | BLOCKED | 等待商店審核與官方文件；程式只允許沙箱 |
+| 藍新金流：信用卡、ATM、查詢、退款 | PASS | 依官方手冊 NDNF-1.2.6 實作；官方向量與模擬測試見 `newebpay.test.ts` |
+| 藍新沙箱：實際刷卡與 ATM 取號 | BLOCKED | 需要 owner 在 staging 設定沙箱商店金鑰 |
+| 藍新正式收款 | BLOCKED | 等待商店審核與 owner 核准；預設關閉 |
 | PAYUNi | NOT APPLICABLE | 暫緩 |
-| 線上退款 API | NOT APPLICABLE | 退款在綠界後台執行，系統負責記帳與防止重複 |
+| 線上退款 API | BLOCKED | 綠界於其後台執行；藍新信用卡已實作但預設關閉，須沙箱驗收 |
 
 ## 上線前由 owner 完成
 | 項目 | 狀態 | 說明 |
@@ -43,7 +45,7 @@ PASS 指程式在測試環境通過，不代表已部署到正式站。
 | 檢查是否有不認得的管理員 | BLOCKED | 查詢語法在非公開的稽核報告 |
 | 更換其他金鑰 | BLOCKED | [更換清單](credential-rotation-checklist.md) |
 | Render 環境變數 | BLOCKED | [環境清單](environment-inventory.md)；缺少必要設定時 API 會拒絕啟動 |
-| 備份並套用 migration 0000–0004 | BLOCKED | [流程](README.md) |
+| 備份並套用 migration 0000–0005 | BLOCKED | [流程](README.md) |
 | 寄信功能 | BLOCKED | 管理員設定兩步驟驗證時需要收信 |
 | 確認 API 看到的是真實 IP | BLOCKED | 部署後查看後台環境資訊，必要時設定 `CLIENT_IP_HEADER`；須先設定 [`SSR_API_KEY`](environment-inventory.md) |
 | Google 登入 | BLOCKED | 需在預覽站以真實帳號測試 |

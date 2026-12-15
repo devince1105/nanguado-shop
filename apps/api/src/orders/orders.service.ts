@@ -26,6 +26,7 @@ import { LogisticsRejectedError, EcpayLogisticsService } from "../ecpay/ecpay-lo
 import { InventoryService, type StockLine } from "../inventory/inventory.service";
 import { OrderJobsService } from "../payments/order-jobs.service";
 import { PaymentTransactionService } from "../payments/payment-transaction.service";
+import type { PaymentMethod } from "../payments/payment-methods";
 import { generateMerchantTradeNo } from "../payments/trade-no";
 import { EcpayInvoiceService } from "../ecpay/ecpay-invoice.service";
 
@@ -138,8 +139,9 @@ export class OrdersService {
     }
 
     // 服務停用時在建立任何資料前就拒絕，避免留下無法付款的訂單
+    const method: PaymentMethod = !dto.paymentMethod || dto.paymentMethod === "credit_card" || dto.paymentMethod === "cvs_cod" ? "credit" : dto.paymentMethod;
     if (dto.paymentMethod !== "cvs_cod") {
-      this.payments.assertAvailable();
+      this.payments.assertAvailable(method);
     }
     if (shippingType === "cvs" && !this.ecpayLogisticsService.enabled) {
       throw new ServiceUnavailableException("超商取貨目前暫停服務");
@@ -239,7 +241,7 @@ export class OrdersService {
       }
       // 下單即保留庫存；付款時不會重複扣，逾期由 OrderExpiryService 釋出
       if (stockHoldExpiresAt) await this.inventory.deductForOrder(tx, order.id);
-      return { order, attempt: await this.payments.createAttempt(tx, order, merchantTradeNo), taken };
+      return { order, attempt: await this.payments.createAttempt(tx, order, merchantTradeNo, method), taken };
     });
 
     const created = await this.getById(order.id);
@@ -464,13 +466,15 @@ export class OrdersService {
     if (received > refunded.reduce((sum, r) => sum + r.amount, 0)) await this.payments.flag(tx, order.id, "refund_required");
   }
 
-  async repay(orderId: string, userId: string) {
+  async repay(orderId: string, userId: string, method: PaymentMethod = "credit") {
     const order = await getDb().query.orders.findFirst({ where: eq(orders.id, orderId) });
     if (!order || order.userId !== userId) throw new NotFoundException(`找不到訂單：${orderId}`);
     if (order.status !== "pending" || order.paymentType === "CVS_COD") {
       throw new BadRequestException("只有待付款的訂單才能重新付款");
     }
-    return { success: true, payment: await this.payments.repay(orderId) };
+    // 每次重新付款都會向金流商查詢，過多查無交易會鎖住整間商店
+    await this.rateLimit.consume({ name: "repay", subject: userId, max: 5, windowSec: 3600 });
+    return { success: true, payment: await this.payments.repay(orderId, method) };
   }
 
   async voidInvoice(id: string) {

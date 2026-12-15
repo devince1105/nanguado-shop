@@ -1,15 +1,71 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
-import { getDb, orders, paymentAttempts, refunds, type Refund, type RefundStatus, type Tx } from "@repo/db";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { getDb, orders, paymentAttempts, refunds, type PaymentAttempt, type Refund, type RefundStatus, type Tx } from "@repo/db";
+import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
 import { PaymentRouter } from "./payment-router";
+import { PaymentTransactionService } from "./payment-transaction.service";
 import type { RefundOutcome } from "./payment.types";
 
 /** 尚未確定失敗的退款都要佔用額度，避免重複退款 */
-const HOLDING: RefundStatus[] = ["processing", "unknown", "manual_required", "succeeded"];
+const HOLDING: RefundStatus[] = ["processing", "submitted", "unknown", "manual_required", "succeeded"];
+const HOUR_MS = 3600_000;
+
+/** 由供應商回報的狀態判斷退款進度；無法確定時回傳 null，維持原狀 */
+function progress(attempt: PaymentAttempt, refund: Refund): "submitted" | "succeeded" | null {
+  const s = attempt.settlement;
+  if (!s) return null;
+  if (s.voided) return refund.amount === attempt.amount ? "succeeded" : null;
+  // 餘額必須剛好少了這一筆，才不會把先前的退款當成這一筆
+  const expected = (attempt.amount ?? 0) - attempt.refundedAmount - refund.amount;
+  if (s.refund === "done") return s.refundable === expected ? "succeeded" : null;
+  return s.refund === "requested" || s.refund === "processing" ? "submitted" : null;
+}
 
 @Injectable()
-export class RefundService {
-  constructor(private readonly router: PaymentRouter) {}
+export class RefundService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(RefundService.name);
+  private timer?: NodeJS.Timeout;
+
+  constructor(
+    private readonly router: PaymentRouter,
+    private readonly payments: PaymentTransactionService,
+  ) {}
+
+  onModuleInit() {
+    if (process.env.NODE_ENV === "test") return;
+    this.timer = setInterval(() => void this.syncSubmitted().catch((err) => this.logger.error("退款同步失敗", (err as Error).stack)), HOUR_MS);
+    this.timer.unref();
+  }
+  onModuleDestroy() {
+    clearInterval(this.timer);
+  }
+
+  /** 銀行需數日完成；每 6 小時查詢一次已受理的退款 */
+  async syncSubmitted() {
+    const due = await getDb().query.refunds.findMany({
+      where: and(eq(refunds.status, "submitted"), lt(refunds.updatedAt, new Date(Date.now() - 6 * HOUR_MS))),
+      orderBy: asc(refunds.updatedAt),
+      limit: 20,
+    });
+    for (const refund of due) {
+      await this.sync(refund.id).catch((err) => this.logger.warn(`退款 ${refund.id} 同步：${(err as Error).message}`));
+    }
+  }
+
+  /** 查詢供應商並更新退款狀態；絕不重送退款 */
+  async sync(refundId: string): Promise<Refund> {
+    const db = getDb();
+    const found = await db.query.refunds.findFirst({ where: eq(refunds.id, refundId) });
+    const attempt = found && (await db.query.paymentAttempts.findFirst({ where: eq(paymentAttempts.id, found.attemptId) }));
+    if (!found || !attempt) throw new NotFoundException("找不到退款紀錄");
+    if (!["submitted", "unknown"].includes(found.status)) throw new ConflictException("此退款不需要查詢");
+    await this.payments.reconcile(attempt);
+    return db.transaction(async (tx) => {
+      const [current] = await tx.select().from(paymentAttempts).where(eq(paymentAttempts.id, attempt.id)).for("update");
+      const [refund] = await tx.select().from(refunds).where(eq(refunds.id, refundId)).for("update");
+      if (!["submitted", "unknown"].includes(refund.status)) return refund;
+      return this.finish(tx, refund.id, progress(current, refund) ?? refund.status, { providerRef: refund.providerRef ?? undefined, note: refund.note ?? undefined });
+    });
+  }
 
   async request(
     orderId: string,
@@ -35,6 +91,9 @@ export class RefundService {
       if (held + input.amount > attempt.amount) {
         throw new BadRequestException(`退款總額超過可退金額（剩餘 NT$${attempt.amount - held}）`);
       }
+      // 前一筆尚無結果時再退，供應商餘額會無法對應到個別退款
+      const pending = await tx.query.refunds.findFirst({ where: and(eq(refunds.attemptId, attempt.id), inArray(refunds.status, ["processing", "submitted", "unknown"])) });
+      if (pending) throw new ConflictException("前一筆退款尚未完成，請確認結果後再申請");
       const [refund] = await tx
         .insert(refunds)
         .values({ orderId, attemptId: attempt.id, provider: attempt.provider, amount: input.amount, reason: input.reason, idempotencyKey: input.idempotencyKey, requestedBy: adminId, status: "processing" })
@@ -50,7 +109,7 @@ export class RefundService {
       // 例外代表結果不明，不可自動重送
       outcome = await provider.refund(attempt, input.amount, input.idempotencyKey).catch((): RefundOutcome => ({ state: "unknown" }));
     }
-    return db.transaction((tx) => this.finish(tx, refund.id, outcome.state, outcome.providerRef));
+    return db.transaction((tx) => this.finish(tx, refund.id, outcome.state, outcome));
   }
 
   /** 管理員於金流商後台確認結果後登錄 */
@@ -58,15 +117,15 @@ export class RefundService {
     return getDb().transaction(async (tx) => {
       const [refund] = await tx.select().from(refunds).where(eq(refunds.id, refundId)).for("update");
       if (!refund) throw new NotFoundException("找不到退款紀錄");
-      if (!["manual_required", "unknown"].includes(refund.status)) throw new ConflictException("此退款已有結果");
-      return this.finish(tx, refund.id, succeeded ? "succeeded" : "failed", providerRef);
+      if (!["manual_required", "unknown", "submitted"].includes(refund.status)) throw new ConflictException("此退款已有結果");
+      return this.finish(tx, refund.id, succeeded ? "succeeded" : "failed", { providerRef: providerRef ?? refund.providerRef ?? undefined, note: refund.note ?? undefined });
     });
   }
 
-  private async finish(tx: Tx, refundId: string, status: RefundStatus, providerRef?: string): Promise<Refund> {
+  private async finish(tx: Tx, refundId: string, status: RefundStatus, { providerRef, note }: Pick<RefundOutcome, "providerRef" | "note">): Promise<Refund> {
     const [refund] = await tx
       .update(refunds)
-      .set({ status, providerRef: providerRef ?? null, updatedAt: new Date() })
+      .set({ status, providerRef: providerRef ?? null, note: note?.slice(0, 200) ?? null, updatedAt: new Date() })
       .where(eq(refunds.id, refundId))
       .returning();
     if (status === "succeeded") {
