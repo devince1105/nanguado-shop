@@ -43,6 +43,13 @@ export class AdminEnvironmentController {
       appEnv: this.config.appEnv,
       /** 供 owner 核對頻率限制看到的是否為自己的真實 IP */
       clientIp: resolveClientIp(req, this.config.clientIpHeader),
+      /** 上線前核對用；不含商店代號與金鑰 */
+      payment: {
+        provider: this.config.paymentProvider,
+        newebpay: this.config.newebpay.enabled
+          ? { enabled: true, mode: this.config.newebpay.mode, methods: this.config.newebpay.methods, refundApi: this.config.newebpay.refundApi }
+          : { enabled: false, reason: this.config.newebpay.reason },
+      },
       services: Object.fromEntries(
         Object.entries(this.config.ecpay).map(([kind, s]) => [
           kind,

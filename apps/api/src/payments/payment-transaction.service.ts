@@ -88,7 +88,7 @@ export class PaymentTransactionService implements OnModuleInit, OnModuleDestroy 
     const provider = this.router.forNewPayment();
     const [attempt] = await db
       .insert(paymentAttempts)
-      .values({ orderId: order.id, merchantTradeNo, provider: provider.code, method, mode: provider.mode, merchantId: provider.merchantId, amount: order.totalAmount })
+      .values({ orderId: order.id, merchantTradeNo, provider: provider.code, method, mode: provider.mode, merchantId: provider.merchantId, amount: order.totalAmount, createdAt: new Date() })
       .returning();
     return attempt;
   }

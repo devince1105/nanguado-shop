@@ -40,6 +40,8 @@
 | 5 | 後台交易、對帳、退款 | `feat/newebpay-3-admin` |
 | 6 | E2E、操作手冊、上線與回復程序 | `feat/newebpay-4-docs` |
 
+操作、上線與回復程序見 [操作手冊](newebpay-runbook.md)。
+
 ## 4. 仍待確認（手冊未載明）
 - `TRA10071` 的實際門檻，以及 NotifyURL 的重送間隔與來源 IP。
 - ATM 訂單的退款流程與手續費。

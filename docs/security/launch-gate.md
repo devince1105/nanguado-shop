@@ -9,8 +9,8 @@ PASS 指程式在測試環境通過，不代表已部署到正式站。
 | 項目 | 狀態 | 依據 |
 |---|---|---|
 | 型別檢查、ESLint、正式版建置 | PASS | CI `verify` |
-| 單元與整合測試 | PASS | 218 項（API 200、前台 18），使用真實 PostgreSQL |
-| 端對端測試 | PASS | 23 項，真實 Chrome：大量瀏覽、購物、選門市、付款通知、貨到付款、後台兩步驟驗證 |
+| 單元與整合測試 | PASS | 266 項（API 248、前台 18），使用真實 PostgreSQL |
+| 端對端測試 | PASS | 26 項，真實 Chrome：大量瀏覽、購物、選門市、付款通知、貨到付款、後台兩步驟驗證 |
 | 登入、Session 撤銷、帳號復原 | PASS | `auth.test.ts` |
 | 權限：會員看不到他人資料、後台路由全數受保護 | PASS | `validation.test.ts` 自動比對所有後台路由 |
 | 付款通知：偽造簽章、竄改金額、重送 | PASS | `payments.test.ts`、`checkout.spec.ts` |
@@ -32,7 +32,7 @@ PASS 指程式在測試環境通過，不代表已部署到正式站。
 | 綠界沙箱：建立物流單 | BLOCKED | 同上；Cloudflare 評估時以舊版程式驗證過 |
 | 正式綠界金流、物流 | BLOCKED | 需要正式商店金鑰與小額實測 |
 | 電子發票 | NOT APPLICABLE | 目前停用；啟用前須另行驗收 |
-| 藍新金流：信用卡、ATM、查詢、退款 | PASS | 依官方手冊 NDNF-1.2.6 實作；官方向量與模擬測試見 `newebpay.test.ts` |
+| 藍新金流：信用卡、ATM、查詢、退款 | PASS | 依官方手冊 NDNF-1.2.6 實作；官方向量與模擬測試見 `newebpay.test.ts`；瀏覽器流程見 `e2e/newebpay`。[操作手冊](../newebpay-runbook.md) |
 | 藍新沙箱：實際刷卡與 ATM 取號 | BLOCKED | 需要 owner 在 staging 設定沙箱商店金鑰 |
 | 藍新正式收款 | BLOCKED | 等待商店審核與 owner 核准；預設關閉 |
 | PAYUNi | NOT APPLICABLE | 暫緩 |

@@ -131,6 +131,11 @@ describe("設定", () => {
       { NEWEBPAY_METHODS: "credit,bitcoin" },
     ]) expect(load(over), JSON.stringify(over)).toMatchObject({ enabled: false });
   });
+  it("後台環境資訊顯示狀態但不含金鑰與商店代號", async () => {
+    const { body } = await t.call("get", "/admin/environment", { token: admin }).expect(200);
+    expect(body.payment).toEqual({ provider: "newebpay", newebpay: { enabled: true, mode: "sandbox", methods: ["credit", "atm", "cvs_code"], refundApi: true } });
+    expect(JSON.stringify(body)).not.toMatch(/Fs5cX1|C6Acmf|MS127874575/);
+  });
   it("非正式環境不可連正式端點；停用原因不含金鑰", () => {
     expect(load({}, { ...base, APP_ENV: "staging" })).toMatchObject({ enabled: false });
     expect(load({ NEWEBPAY_MODE: "sandbox", NEWEBPAY_METHODS: "credit, atm" }, { ...base, APP_ENV: "staging" })).toMatchObject({ enabled: true, mode: "sandbox", baseUrl: "https://ccore.newebpay.com", methods: ["credit", "atm"] });
