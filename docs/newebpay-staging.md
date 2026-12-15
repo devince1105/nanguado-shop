@@ -27,14 +27,12 @@
 
 ## 3. 建立步驟（owner）
 1. **藍新測試平台**（`cwww.newebpay.com`）：註冊測試會員與測試商店，啟用信用卡一次付清與 ATM。這組代號與金鑰和正式商店不同。
-2. **Neon**：建立新專案 `nanguado-staging`，取得連線字串。
-3. **Render**：建立新 workspace，以 Blueprint 匯入 `deploy/render.staging.yaml`，輸入下表的值。
-4. **資料庫**：在自己的電腦執行，完成後清除終端機紀錄中的連線字串。管理員密碼須另外產生，不可與正式站相同。
+2. **Neon**：建立新專案 `nanguado-staging`，區域選 Singapore。按 Connect，關閉 Connection pooling，複製連線字串。
+3. **資料庫**：在 repo 根目錄執行下列程式，依提示貼上連線字串並設定管理員。只接受空資料庫，並會拒絕正式庫。密碼至少 14 字元，不可與正式站相同。
    ```bash
-   DATABASE_URL='<staging 連線字串>' CONFIRM_DB_HOST='<staging 主機>' pnpm --filter @repo/db migrate
-   DATABASE_URL='<staging 連線字串>' pnpm --filter @repo/db seed
-   DATABASE_URL='<staging 連線字串>' ADMIN_EMAIL='<信箱>' ADMIN_PASSWORD='<新密碼>' pnpm --filter @repo/db seed:admin
+   ./deploy/setup-staging-db.sh
    ```
+4. **Render**：使用能存取 `devince1105/nanguado-shop` 的帳號，從左上角選單建立新 workspace。選 New > Blueprint，連接 repo，分支選 `feat/newebpay-4-docs`，Blueprint Path 填 `deploy/render.staging.yaml`，再輸入下表的值。
 5. **Vercel**：新增 `NEXT_PUBLIC_API_URL`，環境只選 Preview 並指定分支 `feat/newebpay-4-docs`，值為 staging API 網址，再重新部署該分支。
 6. 回到 Render，將 `WEB_BASE_URL` 設為該分支的固定預覽網址並重新部署。
 
