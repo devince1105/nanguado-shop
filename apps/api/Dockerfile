@@ -7,7 +7,7 @@ RUN corepack enable
 FROM base AS builder
 RUN apk add --no-cache libc6-compat
 WORKDIR /app
-RUN npm install -g turbo
+RUN npm install -g turbo@2.11.14
 COPY . .
 # Prune workspace for the NestJS API application
 RUN turbo prune @repo/api --docker
@@ -36,6 +36,9 @@ ENV NODE_ENV=production
 
 # Copy the pruned workspace directly to keep symlinks intact
 COPY --from=installer /app .
+
+# 以映像內建的非 root 使用者執行；程式檔案屬於 root，執行期不可修改
+USER node
 
 EXPOSE 4000
 ENV PORT=4000

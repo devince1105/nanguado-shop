@@ -7,7 +7,7 @@ RUN corepack enable
 FROM base AS builder
 RUN apk add --no-cache libc6-compat
 WORKDIR /app
-RUN npm install -g turbo
+RUN npm install -g turbo@2.11.14
 COPY . .
 # Prune the workspace to get only frontend app & its internal package dependencies
 RUN turbo prune @repo/web --docker
