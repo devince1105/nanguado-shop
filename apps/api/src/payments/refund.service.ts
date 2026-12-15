@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
 import { getDb, orders, paymentAttempts, refunds, type PaymentAttempt, type Refund, type RefundStatus, type Tx } from "@repo/db";
-import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { PaymentRouter } from "./payment-router";
 import { PaymentTransactionService } from "./payment-transaction.service";
 import type { RefundOutcome } from "./payment.types";
@@ -32,7 +32,11 @@ export class RefundService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     if (process.env.NODE_ENV === "test") return;
-    this.timer = setInterval(() => void this.syncSubmitted().catch((err) => this.logger.error("退款同步失敗", (err as Error).stack)), HOUR_MS);
+    this.timer = setInterval(() => {
+      void this.syncSubmitted()
+        .then(() => this.syncSettlements())
+        .catch((err) => this.logger.error("請退款同步失敗", (err as Error).stack));
+    }, HOUR_MS);
     this.timer.unref();
   }
   onModuleDestroy() {
@@ -48,6 +52,25 @@ export class RefundService implements OnModuleInit, OnModuleDestroy {
     });
     for (const refund of due) {
       await this.sync(refund.id).catch((err) => this.logger.warn(`退款 ${refund.id} 同步：${(err as Error).message}`));
+    }
+  }
+
+  /** 已收款交易的請款與撥款資料；取得完整資料後即停止查詢 */
+  async syncSettlements() {
+    const settlement = paymentAttempts.settlement;
+    const due = await getDb().query.paymentAttempts.findMany({
+      where: and(
+        eq(paymentAttempts.status, "paid"),
+        eq(paymentAttempts.provider, "newebpay"),
+        gt(paymentAttempts.paidAt, new Date(Date.now() - 60 * 24 * HOUR_MS)),
+        or(isNull(paymentAttempts.lastCheckedAt), lt(paymentAttempts.lastCheckedAt, new Date(Date.now() - 20 * HOUR_MS))),
+        sql`(${settlement} IS NULL OR (${settlement}->>'voided' = 'false' AND (${settlement}->>'fundDate' IS NULL OR ${settlement}->>'capture' IN ('none', 'requested', 'processing'))))`,
+      ),
+      orderBy: sql`${paymentAttempts.lastCheckedAt} ASC NULLS FIRST`,
+      limit: 20,
+    });
+    for (const attempt of due) {
+      await this.payments.reconcile(attempt).catch((err) => this.logger.warn(`請款狀態 ${attempt.merchantTradeNo}：${(err as Error).message}`));
     }
   }
 
@@ -110,6 +133,18 @@ export class RefundService implements OnModuleInit, OnModuleDestroy {
       outcome = await provider.refund(attempt, input.amount, input.idempotencyKey).catch((): RefundOutcome => ({ state: "unknown" }));
     }
     return db.transaction((tx) => this.finish(tx, refund.id, outcome.state, outcome));
+  }
+
+  /** 請款結果以供應商查詢為準；不改變訂單的付款狀態 */
+  async capture(attemptId: string): Promise<{ state: RefundOutcome["state"]; note?: string }> {
+    const find = () => getDb().query.paymentAttempts.findFirst({ where: eq(paymentAttempts.id, attemptId) });
+    const attempt = await find();
+    if (!attempt) throw new NotFoundException("找不到付款紀錄");
+    const provider = this.router.byCode(attempt.provider);
+    if (!provider?.enabled || !provider.capture || (attempt.mode && attempt.mode !== provider.mode)) throw new ConflictException("此筆付款請至金流商後台請款");
+    const outcome = await provider.capture(attempt).catch((): RefundOutcome => ({ state: "unknown" }));
+    if (outcome.state === "submitted") await this.payments.reconcile(attempt).catch(() => undefined);
+    return { state: outcome.state, note: outcome.note };
   }
 
   /** 管理員於金流商後台確認結果後登錄 */

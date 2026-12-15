@@ -487,3 +487,64 @@ describe("信用卡退款", () => {
     expect(calls).toHaveLength(1);
   });
 });
+
+describe("後台對帳", () => {
+  const list = async (view: string) => (await t.call("get", `/admin/payments?view=${view}`, { token: admin }).expect(200)).body.items as { id: string; mismatch: boolean; methodLabel: string; settlement: object; status: string }[];
+  async function paidWith(over: Record<string, unknown>) {
+    const { o } = await place();
+    await send("notify", paid(o)).expect(200);
+    const attempt = await attemptOf(o.id);
+    gateway((_, b) => queried(b, over));
+    await t.call("post", `/admin/payments/${attempt.id}/reconcile`, { token: admin }).expect(201);
+    return { o, id: attempt.id };
+  }
+  it("收款、請款與退款分開呈現；供應商狀態不一致列入待處理", async () => {
+    const ok = await paidWith({});
+    const waiting = await paidWith({ CloseStatus: "1" });
+    const outside = await paidWith({ BackStatus: "3", BackBalance: "400" });
+    const voided = await paidWith({ TradeStatus: "3" });
+    const ids = async (view: string) => (await list(view)).map((r) => r.id);
+    expect(await ids("paid")).toEqual(expect.arrayContaining([ok.id, waiting.id, outside.id, voided.id]));
+    expect(await ids("capture")).toContain(waiting.id);
+    expect(await ids("capture")).not.toContain(ok.id);
+    const attention = await ids("attention");
+    expect(attention).toEqual(expect.arrayContaining([outside.id, voided.id]));
+    expect(attention).not.toContain(ok.id);
+    // 訂單仍為已付款，不因請退款狀態而改變出貨狀態
+    expect((await order(outside.o.id)).status).toBe("paid");
+  });
+  it("月報依台北時間與供應商彙總", async () => {
+    const summary = async () => (await t.call("get", "/admin/payments/summary?month=2026-12", { token: admin }).expect(200)).body.providers.find((p: { provider: string }) => p.provider === "newebpay");
+    const before = await summary();
+    await paidWith({ CloseStatus: "1" });
+    const after = await summary();
+    expect(after.received - before.received).toBe(1000);
+    expect(after.awaitingCapture - before.awaitingCapture).toBe(1000);
+    await t.call("get", "/admin/payments/summary?month=2026-13", { token: admin }).expect(400);
+    await t.call("get", "/admin/payments?view=drop", { token: admin }).expect(400);
+  });
+  it("請款：只在未請款時送出一次", async () => {
+    const { id } = await paidWith({ CloseStatus: "0" });
+    const capture = async () => (await t.call("post", `/admin/payments/${id}/capture`, { token: admin }).expect(201)).body.state;
+    let status = "0";
+    const calls = gateway((path, b) => {
+      if (path.endsWith("QueryTradeInfo")) return queried(b, { CloseStatus: status });
+      status = "1";
+      return { Status: "SUCCESS", Message: "", Result: { MerchantOrderNo: b.MerchantOrderNo } };
+    });
+    expect(await capture()).toBe("submitted");
+    expect(await capture()).toBe("failed");
+    expect(calls.filter((c) => c.path.endsWith("Close")).map((c) => [c.body.CloseType, c.body.Cancel, c.body.Amt])).toEqual([["1", undefined, "1000"]]);
+  });
+  it("背景同步取得完整撥款資料後停止查詢", async () => {
+    const { id } = await paidWith({ CloseStatus: "1", FundTime: "0000-00-00" });
+    const stale = () => getDb().update(paymentAttempts).set({ lastCheckedAt: new Date(Date.now() - 30 * 3600_000) }).where(eq(paymentAttempts.id, id));
+    const no = (await getDb().query.paymentAttempts.findFirst({ where: eq(paymentAttempts.id, id) }))!.merchantTradeNo;
+    const calls = gateway((_, b) => queried(b));
+    for (let i = 0; i < 2; i++) {
+      await stale();
+      await t.app.get(RefundService).syncSettlements();
+    }
+    expect(calls.filter((c) => c.body.MerchantOrderNo === no)).toHaveLength(1);
+  });
+});

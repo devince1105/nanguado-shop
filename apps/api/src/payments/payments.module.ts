@@ -9,6 +9,7 @@ import { NewebpayProvider } from "./newebpay.provider";
 import { OrderJobsService } from "./order-jobs.service";
 import { PaymentRouter } from "./payment-router";
 import { PaymentTransactionService } from "./payment-transaction.service";
+import { PaymentReportService } from "./payment-report.service";
 import { AdminPaymentsController, PaymentsController } from "./payments.controller";
 import { RefundService } from "./refund.service";
 
@@ -20,6 +21,7 @@ import { RefundService } from "./refund.service";
     PaymentRouter,
     PaymentTransactionService,
     RefundService,
+    PaymentReportService,
     OrderJobsService,
     InventoryService,
     EcpayInvoiceService,

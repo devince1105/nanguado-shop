@@ -139,7 +139,7 @@ describe("後台權限", () => {
     ["get", "/admin/products"], ["post", "/admin/products"], ["patch", `/admin/products/${id}`], ["delete", `/admin/products/${id}`],
     ["get", "/admin/categories"], ["post", "/admin/categories"], ["patch", `/admin/categories/${id}`], ["delete", `/admin/categories/${id}`],
     ["get", "/admin/orders"], ["patch", `/admin/orders/${id}/status`], ["patch", `/admin/orders/${id}/void-invoice`], ["get", "/admin/payment-reviews"], ["get", `/admin/orders/${id}/payments`],
-    ["post", `/admin/payments/${id}/reconcile`], ["post", `/admin/orders/${id}/refunds`], ["post", `/admin/refunds/${id}/resolve`], ["post", `/admin/refunds/${id}/sync`],
+    ["get", "/admin/payments"], ["get", "/admin/payments/summary"], ["post", `/admin/payments/${id}/capture`], ["post", `/admin/payments/${id}/reconcile`], ["post", `/admin/orders/${id}/refunds`], ["post", `/admin/refunds/${id}/resolve`], ["post", `/admin/refunds/${id}/sync`],
     ["post", `/admin/orders/${id}/review/resolve`], ["post", `/admin/jobs/${id}/retry`],
     ["get", "/admin/users"], ["get", `/admin/users/${id}/orders`], ["patch", `/admin/users/${id}/role`], ["patch", `/admin/users/${id}/status`], ["delete", `/admin/users/${id}`], ["post", `/admin/users/${id}/reset-mfa`], ["get", "/admin/audit-logs"],
     ["post", `/admin/users/${id}/cod-reset`], ["post", `/admin/orders/${id}/uncollected`],

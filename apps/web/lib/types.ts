@@ -142,6 +142,17 @@ export type PaymentState = "awaiting" | "issued" | "confirming" | "failed" | "ex
 export type PaymentInstructions = { bankCode?: string; account?: string; code?: string; barcodes?: string[]; expiresAt: string };
 export type PaymentInfo = { state: PaymentState; label: string | null; instructions: PaymentInstructions | null };
 
+/** 後台用：金流商回報的請款、退款與撥款狀態 */
+export type PaymentSettlement = {
+  voided: boolean;
+  capture: "none" | "requested" | "processing" | "done" | null;
+  capturedAmount: number | null;
+  refund: "none" | "requested" | "processing" | "done" | null;
+  refundable: number | null;
+  fundDate: string | null;
+  checkedAt: string;
+};
+
 export type PaymentForm = {
   action: string;
   params: Record<string, string>;
