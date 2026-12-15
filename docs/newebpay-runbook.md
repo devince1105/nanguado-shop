@@ -8,13 +8,14 @@
 | 欄位 | 網址 |
 |---|---|
 | 商店網址 | `https://shop.nanguado.com/` |
-| 付款完成返回（ReturnURL） | `https://nanguado-shop-api.onrender.com/api/v1/payments/newebpay/return` |
-| 付款通知（NotifyURL） | `https://nanguado-shop-api.onrender.com/api/v1/payments/newebpay/notify` |
-| 取號完成（CustomerURL） | `https://nanguado-shop-api.onrender.com/api/v1/payments/newebpay/customer` |
+| 付款完成返回（ReturnURL） | `https://api.shop.nanguado.com/api/v1/payments/newebpay/return` |
+| 付款通知（NotifyURL） | `https://api.shop.nanguado.com/api/v1/payments/newebpay/notify` |
+| 取號完成（CustomerURL） | `https://api.shop.nanguado.com/api/v1/payments/newebpay/customer` |
 | 返回商店（ClientBackURL） | `https://shop.nanguado.com/member/orders` |
 
 - 每筆交易都會自動帶入這些網址並優先於後台設定；ClientBackURL 會改為該筆訂單頁。
-- 網址由 `API_BASE_URL` 與 `WEB_BASE_URL` 產生。API 改用自訂網域時，先改環境變數，再更新後台。
+- **`api.shop.nanguado.com` 尚未設定 DNS，生效前不要填入藍新後台。** 在那之前，相同路徑的主機為 `nanguado-shop-api.onrender.com`。
+- 網址由 `API_BASE_URL` 與 `WEB_BASE_URL` 產生。先改環境變數，再更新後台。
 - 前台搬到 Cloudflare Workers 時，API 仍在 Render，三個 API 網址不變。
 - **新版 API 部署前，這些端點在正式站尚不存在。**
 
@@ -76,6 +77,7 @@
 - [ ] 沙箱驗收 1–9 全數通過
 - [ ] 藍新商店審核通過，確認已核准的付款方式與單筆、每月額度
 - [ ] 資料庫已備份並套用 migration 0005
+- [ ] `api.shop.nanguado.com` 已生效，`API_BASE_URL` 與藍新後台網址已更新（[步驟](adr/0005-api-domain.md)）
 - [ ] 正式站發出通知時 API 不會休眠（Render 免費方案會休眠，可能使通知逾時；藍新只重送 3 次）
 - [ ] 隱私權政策已列出藍新為付款服務商，退換貨條款已審閱
 
