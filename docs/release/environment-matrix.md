@@ -14,6 +14,9 @@
 | `SSR_API_KEY` | 商品讀取的較高額度 | 設定 `CLIENT_IP_HEADER` 前必要 | **未設定** | Worker secret，未設定 |
 | `SMTP_*` | 前台不使用 | — | 已設定，**請移除** | 不可設定 |
 
+**Vercel 的 Preview 與 Production 目前共用同一個 `NEXT_PUBLIC_API_URL`**，所以每個 PR 的預覽站都會讀取正式 API。
+瀏覽器端的登入與下單會被 CORS 擋下，但頁面的商品讀取仍會打到正式站。有 staging API 後，請將 Preview 改指向 staging；`SSR_API_KEY` 的正式值只設在 Production。
+
 ## API（Render）
 | 變數 | 用途 | 必要 | 狀態 |
 |---|---|---|---|
