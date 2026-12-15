@@ -1,6 +1,9 @@
-import { Controller, Get, UseGuards } from "@nestjs/common";
+import { Controller, Get, Inject, Req, UseGuards } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
+import type { Request } from "express";
 import { AdminGuard } from "../auth/admin.guard";
+import { resolveClientIp } from "../auth/client-ip";
+import { APP_CONFIG, type AppConfig } from "../config/app-config";
 
 /**
  * 正式庫（Neon main 分支）的 endpoint 識別碼。
@@ -13,9 +16,11 @@ const PROD_DB_ENDPOINTS = ["ep-noisy-hall-aobrkw7a"];
 @Controller("admin/environment")
 @UseGuards(AdminGuard)
 export class AdminEnvironmentController {
+  constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {}
+
   /** 唯讀：回報後端目前連線的資料庫屬於正式或開發環境（不含任何帳密） */
   @Get()
-  getEnvironment() {
+  getEnvironment(@Req() req: Request) {
     const url = process.env.DATABASE_URL ?? "";
     const isProd = PROD_DB_ENDPOINTS.some((ep) => url.includes(ep));
 
@@ -26,6 +31,15 @@ export class AdminEnvironmentController {
     return {
       environment: isProd ? "production" : "development",
       endpoint,
+      appEnv: this.config.appEnv,
+      /** 供 owner 核對頻率限制看到的是否為自己的真實 IP */
+      clientIp: resolveClientIp(req, this.config.clientIpHeader),
+      services: Object.fromEntries(
+        Object.entries(this.config.ecpay).map(([kind, s]) => [
+          kind,
+          s.enabled ? { enabled: true, mode: s.mode } : { enabled: false, reason: s.reason },
+        ]),
+      ),
     };
   }
 }

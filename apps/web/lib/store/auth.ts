@@ -154,6 +154,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: () => {
+    const token = get().token;
+    if (token) {
+      // 通知後端撤銷 Session；本機狀態不等待結果
+      void fetch(`${API_URL}/api/v1/auth/logout`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        keepalive: true,
+      }).catch(() => undefined);
+    }
     window.localStorage.removeItem("nanguado-token");
     window.localStorage.removeItem("nanguado-user");
     set({ token: null, user: null });
@@ -181,7 +190,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           const user = await res.json();
           set({ user });
           window.localStorage.setItem("nanguado-user", JSON.stringify(user));
-        } else {
+        } else if (res.status === 401) {
           // Token 已失效
           window.localStorage.removeItem("nanguado-token");
           window.localStorage.removeItem("nanguado-user");

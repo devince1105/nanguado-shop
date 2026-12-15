@@ -7,6 +7,7 @@
 | 階段 | 內容 | 資料庫遷移 |
 |---|---|---|
 | SEC-0 | 移除預設帳密、設定驗證、金流 fail closed、CI、SQL migration 流程 | `0000`（基準線，不改既有資料） |
+| SEC-1 | 可撤銷 Session、雜湊且限次的驗證碼、帳號/IP/全域限制、密碼政策、帳號停用 | `0001`（新增資料表；清除未使用的舊驗證碼） |
 
 ## 資料庫遷移流程
 `drizzle-kit push` 已停用，改用 `packages/db/migrations/*.sql`：

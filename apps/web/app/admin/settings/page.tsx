@@ -31,8 +31,8 @@ export default function AdminSettingsPage() {
       return;
     }
 
-    if (newPassword.length < 6) {
-      showToast("新密碼長度至少需要 6 個字元", "error");
+    if (newPassword.length < 14) {
+      showToast("新密碼長度至少需要 14 個字元", "error");
       return;
     }
 
@@ -106,7 +106,7 @@ export default function AdminSettingsPage() {
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 className="w-full rounded-lg border border-neutral-300 pl-3.5 pr-10 py-2 text-sm focus:border-pumpkin-500 focus:outline-none transition-colors"
-                placeholder="新密碼（至少 6 個字元）"
+                placeholder="新密碼（至少 14 個字元）"
                 required
               />
               <button

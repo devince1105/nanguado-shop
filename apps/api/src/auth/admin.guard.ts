@@ -1,46 +1,17 @@
-import {
-  type CanActivate,
-  type ExecutionContext,
-  ForbiddenException,
-  Injectable,
-  UnauthorizedException,
-} from "@nestjs/common";
-import { getDb, users } from "@repo/db";
-import { eq } from "drizzle-orm";
-import { verifyAuthToken, type AuthTokenPayload } from "./jwt.util";
+import { type CanActivate, type ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from "@nestjs/common";
+import { SessionService } from "./session.service";
 
-/**
- * 管理員守衛：驗證 JWT 後再向資料庫確認 role=admin。
- * 以資料庫為準，角色被撤銷時舊 token 立即失效。
- */
+/** 管理員守衛：角色以資料庫為準 */
 @Injectable()
 export class AdminGuard implements CanActivate {
+  constructor(private readonly sessions: SessionService) {}
+
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
-    const authHeader = request.headers.authorization;
-    if (!authHeader || !authHeader.startsWith("Bearer ")) {
-      throw new UnauthorizedException("未登入或憑證缺失");
-    }
-
-    let decoded: AuthTokenPayload;
-    try {
-      decoded = verifyAuthToken(authHeader.split(" ")[1]);
-    } catch {
-      throw new UnauthorizedException("憑證無效或已過期");
-    }
-
-    const db = getDb();
-    const user = await db.query.users.findFirst({
-      where: eq(users.id, decoded.userId),
-    });
-    if (!user) {
-      throw new UnauthorizedException("使用者不存在");
-    }
-    if (user.role !== "admin") {
-      throw new ForbiddenException("需要管理員權限");
-    }
-
-    request.user = { userId: user.id, email: user.email, role: user.role };
+    const user = await this.sessions.resolve(request.headers.authorization);
+    if (!user) throw new UnauthorizedException("請重新登入");
+    if (user.role !== "admin") throw new ForbiddenException("需要管理員權限");
+    request.user = user;
     return true;
   }
 }

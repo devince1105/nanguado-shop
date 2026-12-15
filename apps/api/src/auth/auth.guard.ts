@@ -1,26 +1,15 @@
-import {
-  type CanActivate,
-  type ExecutionContext,
-  Injectable,
-  UnauthorizedException,
-} from "@nestjs/common";
-import { verifyAuthToken } from "./jwt.util";
+import { type CanActivate, type ExecutionContext, Injectable, UnauthorizedException } from "@nestjs/common";
+import { SessionService } from "./session.service";
 
 @Injectable()
 export class AuthGuard implements CanActivate {
-  canActivate(context: ExecutionContext): boolean {
-    const request = context.switchToHttp().getRequest();
-    const authHeader = request.headers.authorization;
-    if (!authHeader || !authHeader.startsWith("Bearer ")) {
-      throw new UnauthorizedException("未登入或憑證缺失");
-    }
+  constructor(private readonly sessions: SessionService) {}
 
-    const token = authHeader.split(" ")[1];
-    try {
-      request.user = verifyAuthToken(token);
-      return true;
-    } catch (err) {
-      throw new UnauthorizedException("憑證無效或已過期");
-    }
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const request = context.switchToHttp().getRequest();
+    const user = await this.sessions.resolve(request.headers.authorization);
+    if (!user) throw new UnauthorizedException("請重新登入");
+    request.user = user;
+    return true;
   }
 }

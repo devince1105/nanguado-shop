@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { getDb, users, orders, carts, reviews } from "@repo/db";
+import { SessionService } from "../auth/session.service";
 import { and, count, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
 
 export type AdminUserQuery = {
@@ -16,6 +17,8 @@ const USER_ROLES = ["customer", "admin"] as const;
 
 @Injectable()
 export class AdminUsersService {
+  constructor(private readonly sessions: SessionService) {}
+
   /** 會員列表：分頁 + Email/姓名搜尋，附訂單數與已付款消費總額（不回傳 passwordHash） */
   async list(query: AdminUserQuery) {
     const db = getDb();
@@ -41,6 +44,7 @@ export class AdminUsersService {
           address: users.address,
           role: users.role,
           createdAt: users.createdAt,
+          disabledAt: users.disabledAt,
           orderCount: count(orders.id).mapWith(Number),
           totalSpent: sql<number>`COALESCE(SUM(CASE WHEN ${orders.isPaid} THEN ${orders.totalAmount} ELSE 0 END), 0)`.mapWith(
             Number,
@@ -116,17 +120,36 @@ export class AdminUsersService {
     if (!target) {
       throw new NotFoundException(`找不到會員：${targetUserId}`);
     }
-    const [updated] = await db
-      .update(users)
-      .set({ role })
-      .where(eq(users.id, targetUserId))
-      .returning({
-        id: users.id,
-        email: users.email,
-        name: users.name,
-        role: users.role,
-      });
-    return updated;
+    // 權限變更後既有 Session 立即失效，必須重新登入取得新權限
+    return db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(users)
+        .set({ role })
+        .where(eq(users.id, targetUserId))
+        .returning({
+          id: users.id,
+          email: users.email,
+          name: users.name,
+          role: users.role,
+        });
+      await this.sessions.revokeAll(targetUserId, "role_change", undefined, tx);
+      return updated;
+    });
+  }
+
+  /** 停用 / 恢復帳號；停用時撤銷所有 Session */
+  async setDisabled(targetUserId: string, disabled: boolean, operatorUserId: string) {
+    if (targetUserId === operatorUserId) throw new BadRequestException("不可停用自己的帳號");
+    return getDb().transaction(async (tx) => {
+      const [updated] = await tx
+        .update(users)
+        .set({ disabledAt: disabled ? new Date() : null })
+        .where(eq(users.id, targetUserId))
+        .returning({ id: users.id, disabledAt: users.disabledAt });
+      if (!updated) throw new NotFoundException(`找不到會員：${targetUserId}`);
+      if (disabled) await this.sessions.revokeAll(targetUserId, "disabled", undefined, tx);
+      return updated;
+    });
   }
 
   /** 刪除會員：解除訂單綁定 (以保留歷史銷售紀錄)，刪除購物車與評價後移除會員 */
@@ -143,17 +166,16 @@ export class AdminUsersService {
     }
 
     // 1. 將訂單中的 userId 解除綁定 (設為 null)，以保留商店營收與歷史銷售明細
-    await db
-      .update(orders)
-      .set({ userId: null })
-      .where(eq(orders.userId, targetUserId));
+    await db.transaction(async (tx) => {
+      await tx.update(orders).set({ userId: null }).where(eq(orders.userId, targetUserId));
 
-    // 2. 清除該會員的購物車與評價
-    await db.delete(reviews).where(eq(reviews.userId, targetUserId));
-    await db.delete(carts).where(eq(carts.userId, targetUserId));
+      // 2. 清除該會員的購物車與評價
+      await tx.delete(reviews).where(eq(reviews.userId, targetUserId));
+      await tx.delete(carts).where(eq(carts.userId, targetUserId));
 
-    // 3. 刪除會員帳號
-    await db.delete(users).where(eq(users.id, targetUserId));
+      // 3. 刪除會員帳號（Session 由外鍵一併刪除）
+      await tx.delete(users).where(eq(users.id, targetUserId));
+    });
     return { success: true };
   }
 }

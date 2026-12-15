@@ -1,437 +1,282 @@
 import {
   BadRequestException,
+  Inject,
   Injectable,
-  InternalServerErrorException,
+  Logger,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
-import { getDb, users, verificationCodes } from "@repo/db";
-import { eq, and, gte, desc } from "drizzle-orm";
+import { adminPasswordProblem, getDb, passwordProblem, users, type User } from "@repo/db";
+import { eq } from "drizzle-orm";
 import * as bcrypt from "bcryptjs";
-import { randomInt, randomUUID } from "crypto";
+import { randomBytes } from "crypto";
 import { OAuth2Client } from "google-auth-library";
 import { CartService } from "../cart/cart.service";
+import { APP_CONFIG, type AppConfig } from "../config/app-config";
 import { MailService } from "../mail/mail.service";
-import { signAuthToken } from "./jwt.util";
+import { AuthCodeService, CODE_TTL_MINUTES } from "./auth-code.service";
+import { ipBucket } from "./client-ip";
+import type { ChangePasswordDto, GoogleLoginDto, ResetPasswordDto, UpdateProfileDto } from "./dto/auth-others.dto";
+import type { LoginDto } from "./dto/login.dto";
+import type { RegisterDto } from "./dto/register.dto";
+import { RateLimitService } from "./rate-limit.service";
+import { SessionService, type AuthUser } from "./session.service";
+
+export type RequestMeta = { ip: string; userAgent?: string };
+
+const BCRYPT_COST = 12;
+const MINUTE = 60;
+/** 帳號不存在時也執行等量運算，避免以回應時間判斷帳號是否存在 */
+const DUMMY_HASH = bcrypt.hashSync(randomBytes(16).toString("hex"), BCRYPT_COST);
+const CODE_SENT = "若此 Email 可使用，驗證碼已寄出，請查收信箱";
+const BAD_CODE = "驗證碼錯誤或已過期，請重新取得";
+
+const normalizeEmail = (email: string) => email.toLowerCase().trim();
+const publicUser = (u: User) => ({
+  id: u.id,
+  email: u.email,
+  name: u.name,
+  phone: u.phone,
+  address: u.address,
+  role: u.role,
+});
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private readonly cartService: CartService,
     private readonly mailService: MailService,
+    private readonly sessions: SessionService,
+    private readonly limits: RateLimitService,
+    private readonly codes: AuthCodeService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
-  async register(dto: any) {
-    const { email, password, name, phone, address, code, sessionId } = dto;
-    if (!email || !password || !name || !code) {
-      throw new BadRequestException("請提供 Email、密碼、姓名與驗證碼");
+  private async startSession(user: User, cartSessionId: string | undefined, meta: RequestMeta) {
+    if (cartSessionId) {
+      await this.cartService
+        .mergeCart(cartSessionId, user.id)
+        .catch((err) => this.logger.error("合併購物車失敗", (err as Error).stack));
     }
+    return { token: await this.sessions.create(user, meta.userAgent), user: publicUser(user) };
+  }
 
-    const db = getDb();
-    const cleanEmail = email.toLowerCase().trim();
+  private assertPassword(password: string, email: string, role = "customer") {
+    const problem = role === "admin" ? adminPasswordProblem(password, email) : passwordProblem(password, email);
+    if (problem) throw new BadRequestException(`密碼不符合安全要求：${problem}`);
+  }
 
-    // 驗證 OTP 驗證碼是否正確且未過期
-    const validOtp = await db.query.verificationCodes.findFirst({
-      where: and(
-        eq(verificationCodes.email, cleanEmail),
-        eq(verificationCodes.code, code.trim()),
-        gte(verificationCodes.expiresAt, new Date())
-      ),
-      orderBy: desc(verificationCodes.createdAt),
+  /** 寄送驗證碼的帳號與全域限制；不論帳號是否存在都相同計數，因此不會洩漏帳號狀態 */
+  private async limitCodeSending(email: string, purpose: string) {
+    await this.limits.consume({ name: `code-${purpose}-hour`, subject: email, max: 5, windowSec: 60 * MINUTE });
+    await this.limits.consume({ name: "code-day", subject: email, max: 15, windowSec: 24 * 60 * MINUTE });
+    await this.limits.consume({
+      name: "code-global-hour",
+      subject: "all",
+      max: Number(process.env.AUTH_CODE_GLOBAL_HOURLY_LIMIT) || 500,
+      windowSec: 60 * MINUTE,
     });
+  }
 
-    if (!validOtp) {
-      throw new BadRequestException("驗證碼不正確或已過期");
-    }
+  private sendInBackground(to: string, subject: string, title: string, body: string) {
+    void this.mailService
+      .sendMail({
+        to,
+        subject,
+        html: `<div style="font-family:sans-serif;padding:20px;max-width:600px;border:1px solid #eee;border-radius:8px;">
+          <h2 style="color:#ea580c;border-bottom:2px solid #ea580c;padding-bottom:10px;">🎃 ${title}</h2>${body}
+          <p style="color:#999;font-size:12px;text-align:center;">南瓜多 本舖 團隊 敬上</p></div>`,
+      })
+      .catch((err) => this.logger.error("驗證信寄送失敗", (err as Error).stack));
+  }
 
-    const existing = await db.query.users.findFirst({
-      where: eq(users.email, cleanEmail),
-    });
+  private codeHtml(code: string, note: string) {
+    return `<div style="background-color:#fff7ed;border:1px dashed #fdba74;padding:15px;text-align:center;margin:20px 0;">
+      <span style="font-size:24px;font-weight:bold;letter-spacing:4px;color:#c2410c;">${code}</span></div>
+      <p style="color:#666;font-size:14px;">驗證碼 ${CODE_TTL_MINUTES} 分鐘內有效，重新寄送後舊碼即失效。${note}請勿將驗證碼告訴任何人。</p>`;
+  }
+
+  async sendVerificationCode(rawEmail: string) {
+    const email = normalizeEmail(rawEmail);
+    await this.limitCodeSending(email, "register");
+    const existing = await getDb().query.users.findFirst({ where: eq(users.email, email), columns: { id: true } });
+    const code = await this.codes.issue(email, "register");
     if (existing) {
-      throw new BadRequestException("該 Email 已經被註冊");
+      // 對外回應一致；只有信箱擁有者會知道帳號已存在
+      this.sendInBackground(
+        email,
+        "【南瓜多 本舖】您已經是會員",
+        "您已經是會員",
+        "<p>有人以此 Email 申請註冊，但此信箱已有帳號。您可以直接登入，或使用「忘記密碼」重設。若非本人操作請忽略。</p>",
+      );
+    } else {
+      this.sendInBackground(email, "【南瓜多 本舖】會員註冊驗證信", "會員註冊", this.codeHtml(code, "若非本人操作請忽略。"));
     }
+    return { success: true, message: CODE_SENT };
+  }
 
-    const passwordHash = await bcrypt.hash(password, 10);
-    const [user] = await db
+  async register(dto: RegisterDto, meta: RequestMeta) {
+    const email = normalizeEmail(dto.email);
+    this.assertPassword(dto.password, email);
+    if (!(await this.codes.consume(email, "register", dto.code))) throw new BadRequestException(BAD_CODE);
+
+    const [user] = await getDb()
       .insert(users)
       .values({
-        email: cleanEmail,
-        passwordHash,
-        name,
-        phone: phone || null,
-        address: address || null,
+        email,
+        passwordHash: await bcrypt.hash(dto.password, BCRYPT_COST),
+        name: dto.name.trim(),
+        phone: dto.phone?.trim() || null,
+        address: dto.address?.trim() || null,
         isEmailVerified: true,
       })
+      .onConflictDoNothing({ target: users.email })
       .returning();
-
-    // 刪除此 Email 的所有驗證碼防重複使用
-    await db
-      .delete(verificationCodes)
-      .where(eq(verificationCodes.email, cleanEmail));
-
-    // Generate token
-    const token = this.generateToken(user.id, user.email, user.role);
-
-    // 合併購物車
-    if (sessionId) {
-      try {
-        await this.cartService.mergeCart(sessionId, user.id);
-      } catch (err) {
-        console.error("註冊後合併購物車失敗:", err);
-      }
-    }
-
-    return {
-      token,
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        phone: user.phone,
-        address: user.address,
-        role: user.role,
-      },
-    };
+    if (!user) throw new BadRequestException(BAD_CODE);
+    return this.startSession(user, dto.sessionId, meta);
   }
 
-  async sendVerificationCode(email: string) {
-    if (!email?.trim()) {
-      throw new BadRequestException("請提供 Email");
-    }
-    const cleanEmail = email.toLowerCase().trim();
-
-    const db = getDb();
-    // 檢查是否已被註冊
-    const existing = await db.query.users.findFirst({
-      where: eq(users.email, cleanEmail),
-    });
-    if (existing) {
-      throw new BadRequestException("該 Email 已經被註冊");
-    }
-
-    // 產生 6 位數隨機驗證碼
-    const code = randomInt(100000, 1000000).toString();
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 分鐘過期
-
-    // 寫入資料庫
-    await db.insert(verificationCodes).values({
-      email: cleanEmail,
-      code,
-      expiresAt,
-    });
-
-    // 背景寄送驗證信（不 await，避免前端卡住；走 MailService 的 Resend HTTP API）
-    this.mailService
-      .sendMail({
-        to: cleanEmail,
-        subject: "【南瓜多 本舖】會員註冊驗證信",
-        html: `
-          <div style="font-family: sans-serif; padding: 20px; max-width: 600px; border: 1px solid #eee; border-radius: 8px;">
-            <h2 style="color: #ea580c; border-bottom: 2px solid #ea580c; padding-bottom: 10px;">🎃 南瓜多 本舖 會員註冊</h2>
-            <p>您好，感謝您註冊南瓜多 本舖！以下是您的註冊驗證碼：</p>
-            <div style="background-color: #fff7ed; border: 1px dashed #fdba74; padding: 15px; text-align: center; margin: 20px 0;">
-              <span style="font-size: 24px; font-weight: bold; letter-spacing: 4px; color: #c2410c;">${code}</span>
-            </div>
-            <p style="color: #666; font-size: 14px;">此驗證碼有效期限為 10 分鐘，請儘速於註冊頁面中完成驗證。如果您沒有進行此項操作，請忽略此郵件。</p>
-            <hr style="border: 0; border-top: 1px solid #eee; margin: 20px 0;" />
-            <p style="color: #999; font-size: 12px; text-align: center;">南瓜多 本舖 團隊 敬上</p>
-          </div>
-        `,
-      })
-      .catch((err) => console.error("[註冊驗證信] 寄送失敗:", err));
-
-    return { success: true, message: "驗證碼已發送" };
-  }
-
-  /** 忘記密碼：寄送重設驗證碼（不透露 email 是否存在，一律回成功） */
-  async sendPasswordResetCode(email: string) {
-    if (!email?.trim()) {
-      throw new BadRequestException("請提供 Email");
-    }
-    const cleanEmail = email.toLowerCase().trim();
-    const db = getDb();
-
-    const user = await db.query.users.findFirst({
-      where: eq(users.email, cleanEmail),
-    });
-
-    // 找不到會員也回成功（避免 email 列舉），但不寄信
-    if (user) {
-      const code = randomInt(100000, 1000000).toString();
-      const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
-      await db.insert(verificationCodes).values({
-        email: cleanEmail,
-        code,
-        expiresAt,
-      });
-      // 背景寄信（不 await），讓 API 立即回應、前端不卡在「寄送中」
-      this.deliverResetEmail(cleanEmail, code).catch((err) =>
-        console.error("[密碼重設] 寄信失敗:", err),
+  async sendPasswordResetCode(rawEmail: string) {
+    const email = normalizeEmail(rawEmail);
+    await this.limitCodeSending(email, "reset");
+    const user = await getDb().query.users.findFirst({ where: eq(users.email, email) });
+    const code = await this.codes.issue(email, "reset");
+    if (user && !user.disabledAt) {
+      this.sendInBackground(
+        email,
+        "【南瓜多 本舖】密碼重設驗證碼",
+        "密碼重設",
+        this.codeHtml(code, "若您並未申請，請忽略此信，密碼不會變更。"),
       );
     }
-
-    return { success: true, message: "若該 Email 已註冊，重設驗證碼已寄出" };
+    return { success: true, message: CODE_SENT };
   }
 
-  private async deliverResetEmail(email: string, code: string) {
-    await this.mailService.sendMail({
-      to: email,
-      subject: "【南瓜多 本舖】密碼重設驗證碼",
-      html: `
-        <div style="font-family: sans-serif; padding: 20px; max-width: 600px; border: 1px solid #eee; border-radius: 8px;">
-          <h2 style="color: #ea580c; border-bottom: 2px solid #ea580c; padding-bottom: 10px;">🎃 密碼重設</h2>
-          <p>您好，以下是您的密碼重設驗證碼：</p>
-          <div style="background-color: #fff7ed; border: 1px dashed #fdba74; padding: 15px; text-align: center; margin: 20px 0;">
-            <span style="font-size: 24px; font-weight: bold; letter-spacing: 4px; color: #c2410c;">${code}</span>
-          </div>
-          <p style="color: #666; font-size: 14px;">驗證碼 10 分鐘內有效。若您並未申請重設密碼，請忽略此信。</p>
-        </div>
-      `,
+  async resetPassword(dto: ResetPasswordDto) {
+    const email = normalizeEmail(dto.email);
+    // 先以一般標準檢查（不透露是否為管理員），通過驗證碼後再套用管理員標準
+    this.assertPassword(dto.newPassword, email);
+    if (!(await this.codes.consume(email, "reset", dto.code))) throw new BadRequestException(BAD_CODE);
+    const user = await getDb().query.users.findFirst({ where: eq(users.email, email) });
+    if (!user || user.disabledAt) throw new BadRequestException(BAD_CODE);
+    this.assertPassword(dto.newPassword, email, user.role);
+
+    const passwordHash = await bcrypt.hash(dto.newPassword, BCRYPT_COST);
+    await getDb().transaction(async (tx) => {
+      await tx.update(users).set({ passwordHash }).where(eq(users.id, user.id));
+      await this.sessions.revokeAll(user.id, "password_reset", undefined, tx);
     });
-  }
-
-  /** 以驗證碼重設密碼 */
-  async resetPassword(dto: {
-    email?: string;
-    code?: string;
-    newPassword?: string;
-  }) {
-    const { email, code, newPassword } = dto;
-    if (!email || !code || !newPassword) {
-      throw new BadRequestException("請提供 Email、驗證碼與新密碼");
-    }
-    if (newPassword.length < 6) {
-      throw new BadRequestException("密碼長度至少 6 碼");
-    }
-    const cleanEmail = email.toLowerCase().trim();
-    const db = getDb();
-
-    const validOtp = await db.query.verificationCodes.findFirst({
-      where: and(
-        eq(verificationCodes.email, cleanEmail),
-        eq(verificationCodes.code, code.trim()),
-        gte(verificationCodes.expiresAt, new Date()),
-      ),
-      orderBy: desc(verificationCodes.createdAt),
-    });
-    if (!validOtp) {
-      throw new BadRequestException("驗證碼錯誤或已過期");
-    }
-
-    const user = await db.query.users.findFirst({
-      where: eq(users.email, cleanEmail),
-    });
-    if (!user) {
-      throw new BadRequestException("查無此帳號");
-    }
-
-    const passwordHash = await bcrypt.hash(newPassword, 10);
-    await db
-      .update(users)
-      .set({ passwordHash })
-      .where(eq(users.id, user.id));
-
-    // 清除該 email 的所有驗證碼
-    await db
-      .delete(verificationCodes)
-      .where(eq(verificationCodes.email, cleanEmail));
-
+    this.notifyPasswordChanged(email);
     return { success: true, message: "密碼已重設，請以新密碼登入" };
   }
 
-  async login(dto: any) {
-    const { email, password, sessionId } = dto;
-    if (!email || !password) {
-      throw new BadRequestException("請提供 Email 與密碼");
-    }
-
-    const db = getDb();
-    const user = await db.query.users.findFirst({
-      where: eq(users.email, email.toLowerCase().trim()),
-    });
-
-    if (!user) {
-      throw new UnauthorizedException("電子郵件或密碼錯誤");
-    }
-
-    const isMatch = await bcrypt.compare(password, user.passwordHash);
-    if (!isMatch) {
-      throw new UnauthorizedException("電子郵件或密碼錯誤");
-    }
-
-    // 合併購物車
-    if (sessionId) {
-      try {
-        await this.cartService.mergeCart(sessionId, user.id);
-      } catch (err) {
-        console.error("合併購物車失敗:", err);
-      }
-    }
-
-    const token = this.generateToken(user.id, user.email, user.role);
-
-    return {
-      token,
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        phone: user.phone,
-        address: user.address,
-        role: user.role,
-      },
-    };
+  private notifyPasswordChanged(email: string) {
+    this.sendInBackground(
+      email,
+      "【南瓜多 本舖】您的密碼已變更",
+      "密碼已變更",
+      "<p>您的帳號密碼剛剛已變更，其他裝置已登出。若非本人操作，請立即使用「忘記密碼」重設並聯絡客服。</p>",
+    );
   }
 
-  /** Google 第三方登入：驗證 Google ID Token，找不到會員則建立 */
-  async googleLogin(dto: { credential?: string; sessionId?: string }) {
-    const { credential, sessionId } = dto;
-    if (!credential) {
-      throw new BadRequestException("缺少 Google 憑證");
-    }
-    const clientId = process.env.GOOGLE_CLIENT_ID;
-    if (!clientId) {
-      throw new InternalServerErrorException("尚未設定 GOOGLE_CLIENT_ID");
-    }
+  async login(dto: LoginDto, meta: RequestMeta) {
+    const email = normalizeEmail(dto.email);
+    const byAccountIp = { name: "login-fail-ip", subject: `${email}|${ipBucket(meta.ip)}`, max: 5, windowSec: 15 * MINUTE };
+    const byAccount = { name: "login-fail", subject: email, max: 50, windowSec: 60 * MINUTE };
+    await this.limits.assertAvailable(byAccountIp);
+    await this.limits.assertAvailable(byAccount);
 
-    const client = new OAuth2Client(clientId);
-    let payload;
+    const user = await getDb().query.users.findFirst({ where: eq(users.email, email) });
+    const matches = await bcrypt.compare(dto.password, user?.passwordHash ?? DUMMY_HASH);
+    if (!user || !matches || user.disabledAt) {
+      await Promise.allSettled([this.limits.consume(byAccountIp), this.limits.consume(byAccount)]);
+      throw new UnauthorizedException("電子郵件或密碼錯誤");
+    }
+    await this.limits.clear(byAccountIp);
+    return this.startSession(user, dto.sessionId, meta);
+  }
+
+  /** Google 第三方登入：驗證 ID Token，找不到會員則建立 */
+  async googleLogin(dto: GoogleLoginDto, meta: RequestMeta) {
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+    if (!clientId) throw new ServiceUnavailableException("Google 登入目前無法使用");
+    const payload = await this.verifyGoogleToken(dto.credential, clientId);
+    const email = payload?.email && normalizeEmail(payload.email);
+    if (!email || !payload?.email_verified) throw new UnauthorizedException("Google 驗證失敗");
+
+    const db = getDb();
+    await db
+      .insert(users)
+      .values({
+        email,
+        name: (payload.name ?? email.split("@")[0]).slice(0, 120),
+        // 無密碼帳號：以隨機值占位，使用者可透過「忘記密碼」自行設定
+        passwordHash: await bcrypt.hash(randomBytes(32).toString("hex"), BCRYPT_COST),
+        role: "customer",
+        isEmailVerified: true,
+      })
+      .onConflictDoNothing({ target: users.email });
+    const user = await db.query.users.findFirst({ where: eq(users.email, email) });
+    if (!user || user.disabledAt) throw new UnauthorizedException("Google 驗證失敗");
+    return this.startSession(user, dto.sessionId, meta);
+  }
+
+  /** 獨立方法以便測試替換 */
+  async verifyGoogleToken(credential: string, clientId: string) {
     try {
-      const ticket = await client.verifyIdToken({
-        idToken: credential,
-        audience: clientId,
-      });
-      payload = ticket.getPayload();
+      const ticket = await new OAuth2Client(clientId).verifyIdToken({ idToken: credential, audience: clientId });
+      return ticket.getPayload();
     } catch {
       throw new UnauthorizedException("Google 驗證失敗");
     }
-
-    const email = payload?.email?.toLowerCase().trim();
-    if (!email || !payload?.email_verified) {
-      throw new UnauthorizedException("無法取得已驗證的 Google 電子郵件");
-    }
-    const name = payload.name ?? email.split("@")[0];
-
-    const db = getDb();
-    let user = await db.query.users.findFirst({
-      where: eq(users.email, email),
-    });
-
-    // 找不到會員 → 以 Google 資料建立（無密碼，用隨機 hash 占位、email 視為已驗證）
-    if (!user) {
-      const placeholderHash = await bcrypt.hash(randomUUID(), 10);
-      const [created] = await db
-        .insert(users)
-        .values({
-          email,
-          name,
-          passwordHash: placeholderHash,
-          role: "customer",
-          isEmailVerified: true,
-        })
-        .returning();
-      user = created;
-    }
-
-    if (sessionId) {
-      try {
-        await this.cartService.mergeCart(sessionId, user.id);
-      } catch (err) {
-        console.error("合併購物車失敗:", err);
-      }
-    }
-
-    const token = this.generateToken(user.id, user.email, user.role);
-    return {
-      token,
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        phone: user.phone,
-        address: user.address,
-        role: user.role,
-      },
-    };
   }
 
-  async getMe(userId: string) {
-    const db = getDb();
-    const user = await db.query.users.findFirst({
-      where: eq(users.id, userId),
-    });
-    if (!user) {
-      throw new UnauthorizedException("使用者不存在");
-    }
-    return {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      phone: user.phone,
-      address: user.address,
-      role: user.role,
-    };
-  }
-
-  async changePassword(userId: string, dto: any) {
-    const { oldPassword, newPassword } = dto;
-    if (!oldPassword || !newPassword) {
-      throw new BadRequestException("請提供目前密碼與新密碼");
-    }
-
-    const db = getDb();
-    const user = await db.query.users.findFirst({
-      where: eq(users.id, userId),
-    });
-    if (!user) {
-      throw new UnauthorizedException("使用者不存在");
-    }
-
-    const isMatch = await bcrypt.compare(oldPassword, user.passwordHash);
-    if (!isMatch) {
-      throw new BadRequestException("目前的密碼不正確");
-    }
-
-    const passwordHash = await bcrypt.hash(newPassword, 10);
-    await db
-      .update(users)
-      .set({ passwordHash })
-      .where(eq(users.id, userId));
-
+  async logout(user: AuthUser) {
+    await this.sessions.revoke(user.sessionId, "logout");
     return { success: true };
   }
 
-  async updateProfile(userId: string, dto: any) {
-    const { name, phone, address } = dto;
-    if (!name?.trim()) {
-      throw new BadRequestException("請提供姓名");
-    }
-
-    const db = getDb();
-    const [updatedUser] = await db
-      .update(users)
-      .set({
-        name: name.trim(),
-        phone: phone ? phone.trim() : null,
-        address: address ? address.trim() : null,
-      })
-      .where(eq(users.id, userId))
-      .returning();
-
-    if (!updatedUser) {
-      throw new UnauthorizedException("使用者不存在");
-    }
-
-    return {
-      id: updatedUser.id,
-      email: updatedUser.email,
-      name: updatedUser.name,
-      phone: updatedUser.phone,
-      address: updatedUser.address,
-      role: updatedUser.role,
-    };
+  async logoutAll(user: AuthUser) {
+    await this.sessions.revokeAll(user.userId, "logout_all");
+    return { success: true };
   }
 
-  private generateToken(userId: string, email: string, role: string): string {
-    return signAuthToken({ userId, email, role });
+  async getMe(userId: string) {
+    const user = await getDb().query.users.findFirst({ where: eq(users.id, userId) });
+    if (!user) throw new UnauthorizedException("請重新登入");
+    return publicUser(user);
+  }
+
+  async changePassword(current: AuthUser, dto: ChangePasswordDto) {
+    const limit = { name: "change-password-fail", subject: current.userId, max: 5, windowSec: 15 * MINUTE };
+    await this.limits.assertAvailable(limit);
+    const user = await getDb().query.users.findFirst({ where: eq(users.id, current.userId) });
+    if (!user) throw new UnauthorizedException("請重新登入");
+    if (!(await bcrypt.compare(dto.oldPassword, user.passwordHash))) {
+      await this.limits.consume(limit);
+      throw new BadRequestException("目前的密碼不正確");
+    }
+    if (dto.oldPassword === dto.newPassword) throw new BadRequestException("新密碼不可與目前密碼相同");
+    this.assertPassword(dto.newPassword, user.email, user.role);
+
+    const passwordHash = await bcrypt.hash(dto.newPassword, BCRYPT_COST);
+    await getDb().transaction(async (tx) => {
+      await tx.update(users).set({ passwordHash }).where(eq(users.id, user.id));
+      await this.sessions.revokeAll(user.id, "password_change", current.sessionId, tx);
+    });
+    this.notifyPasswordChanged(user.email);
+    return { success: true };
+  }
+
+  async updateProfile(userId: string, dto: UpdateProfileDto) {
+    const [updated] = await getDb()
+      .update(users)
+      .set({ name: dto.name.trim(), phone: dto.phone?.trim() || null, address: dto.address?.trim() || null })
+      .where(eq(users.id, userId))
+      .returning();
+    if (!updated) throw new UnauthorizedException("請重新登入");
+    return publicUser(updated);
   }
 }

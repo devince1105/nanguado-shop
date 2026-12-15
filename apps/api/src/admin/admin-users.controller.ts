@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Param,
+  ParseUUIDPipe,
   Patch,
   Query,
   UseGuards,
@@ -11,7 +12,13 @@ import {
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { AdminGuard } from "../auth/admin.guard";
 import { CurrentUser } from "../auth/current-user.decorator";
+import { IsBoolean } from "class-validator";
 import { AdminUsersService } from "./admin-users.service";
+
+class SetDisabledDto {
+  @IsBoolean()
+  disabled!: boolean;
+}
 
 @ApiTags("Admin - Users")
 @ApiBearerAuth()
@@ -45,6 +52,15 @@ export class AdminUsersController {
     @CurrentUser() operator: { userId: string },
   ) {
     return this.adminUsersService.updateRole(id, body?.role, operator.userId);
+  }
+
+  @Patch(":id/status")
+  setDisabled(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() body: SetDisabledDto,
+    @CurrentUser() operator: { userId: string },
+  ) {
+    return this.adminUsersService.setDisabled(id, body.disabled, operator.userId);
   }
 
   @Delete(":id")
