@@ -26,6 +26,8 @@ export type TradeResult = {
 
 /** 查詢不到明確結果時丟出；呼叫端不可當作「未付款」 */
 export class TradeUnknownError extends Error {}
+/** 因查詢額度用完而尚未送出查詢；結果同樣不明，但會自行恢復 */
+export class TradeDeferredError extends TradeUnknownError {}
 
 export type RefundOutcome = {
   /** submitted：已受理，待銀行完成；manual_required：需至金流商後台處理；unknown：結果不明，禁止自動重送 */
@@ -71,7 +73,7 @@ export type ReviewReason = keyof typeof REVIEW_REASONS;
 /** 金流商回傳的台北時間字串 → Date */
 export function parseTaipeiTime(value: unknown): Date | undefined {
   if (typeof value !== "string") return undefined;
-  const m = value.trim().match(/^(\d{4})[/-](\d{2})[/-](\d{2})[ T]?(\d{2}):(\d{2}):(\d{2})/);
+  const m = value.trim().match(/^(\d{4})[/-](\d{2})[/-](\d{2})[ T]?(\d{2}):?(\d{2}):?(\d{2})/);
   if (!m) return undefined;
   const date = new Date(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}+08:00`);
   return Number.isNaN(date.getTime()) ? undefined : date;

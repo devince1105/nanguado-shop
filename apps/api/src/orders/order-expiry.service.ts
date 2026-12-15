@@ -3,11 +3,13 @@ import { getDb, orders, paymentAttempts, paymentEvents } from "@repo/db";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { InventoryService } from "../inventory/inventory.service";
 import { PaymentTransactionService, UNPAID_OUTCOMES } from "../payments/payment-transaction.service";
-import { TradeUnknownError } from "../payments/payment.types";
+import { TradeDeferredError, TradeUnknownError } from "../payments/payment.types";
 
 /** 期限後再等 5 分鐘，讓正在付款的客人完成 */
 const GRACE = sql`interval '5 minutes'`;
 const UNKNOWN_LIMIT_MS = 24 * 3600_000;
+/** 只是排隊等候查詢額度，額度恢復後會自行處理，因此等久一點才轉人工 */
+const DEFERRED_LIMIT_MS = 72 * 3600_000;
 
 /**
  * 逾期未付款的訂單：先向原供應商確認每一次付款都沒有成功，才取消並釋出庫存。
@@ -72,7 +74,7 @@ export class OrderExpiryService implements OnModuleInit, OnModuleDestroy {
       }
     } catch (err) {
       if (!(err instanceof TradeUnknownError)) throw err;
-      if (Date.now() - expiresAt.getTime() > UNKNOWN_LIMIT_MS) await this.payments.flag(db, orderId, "payment_unknown");
+      if (Date.now() - expiresAt.getTime() > (err instanceof TradeDeferredError ? DEFERRED_LIMIT_MS : UNKNOWN_LIMIT_MS)) await this.payments.flag(db, orderId, "payment_unknown");
       this.logger.warn(`訂單 ${orderId} 付款結果不明，暫不釋出庫存`);
       return;
     }

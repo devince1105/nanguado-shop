@@ -1,12 +1,12 @@
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, type OnModuleDestroy, type OnModuleInit, ServiceUnavailableException } from "@nestjs/common";
 import { getDb, orders, paymentAttempts, paymentEvents, type DbOrTx, type Order, type OrderItem, type PaymentAttempt, type Tx } from "@repo/db";
-import { and, eq, gt, inArray, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { APP_CONFIG, type AppConfig } from "../config/app-config";
 import { InventoryService } from "../inventory/inventory.service";
 import { OrderJobsService } from "./order-jobs.service";
 import { PaymentRouter } from "./payment-router";
 import { methodInfo, type PaymentMethod } from "./payment-methods";
-import { TradeUnknownError, type CheckoutForm, type PaymentProvider, type ReviewReason, type TradeResult } from "./payment.types";
+import { TradeDeferredError, TradeUnknownError, type CheckoutForm, type PaymentProvider, type ReviewReason, type TradeResult } from "./payment.types";
 import { generateMerchantTradeNo } from "./trade-no";
 
 /** customer / return 由瀏覽器送達，永遠不能改變付款結果 */
@@ -27,6 +27,9 @@ export type Outcome =
 
 /** 可確定這次付款沒有收到錢 */
 export const UNPAID_OUTCOMES: Outcome[] = ["pending", "failed", "expired"];
+
+/** 同一訂單最多同時開啟的未送出付款頁 */
+const MAX_OPEN_PAGES = 3;
 
 const isUniqueViolation = (err: unknown) => {
   for (let e = err as { code?: string; cause?: unknown } | undefined; e; e = e.cause as typeof e) if (e.code === "23505") return true;
@@ -110,6 +113,10 @@ export class PaymentTransactionService implements OnModuleInit, OnModuleDestroy 
     this.assertAvailable(method);
     const db = getDb();
     const previous = await db.query.paymentAttempts.findMany({ where: eq(paymentAttempts.orderId, orderId) });
+    // 尚未送出的付款頁每次都要查詢且會用掉查無交易的額度，因此限制同時開啟的數量
+    const lifetime = this.router.forNewPayment().checkoutLifetimeMs;
+    const open = previous.filter((a) => a.status === "created" && !a.providerTradeNo && !a.instructions && lifetime !== null && Date.now() - a.createdAt.getTime() < lifetime);
+    if (open.length >= MAX_OPEN_PAGES) throw new ConflictException("已開啟多次付款頁，請於原付款頁完成付款，或約 20 分鐘後再試");
     for (const attempt of previous.filter((a) => ["created", "failed"].includes(a.status))) {
       let outcome: Outcome;
       try {
@@ -126,19 +133,22 @@ export class PaymentTransactionService implements OnModuleInit, OnModuleDestroy 
         throw new ConflictException("只有待付款的訂單才能重新付款");
       }
       // 帳號仍可繳費時不可再建立付款，否則客人可能兩筆都付
-      const [payable] = await tx
-        .select({ id: paymentAttempts.id })
-        .from(paymentAttempts)
-        .where(and(eq(paymentAttempts.orderId, orderId), eq(paymentAttempts.status, "created"), gt(paymentAttempts.payableUntil, new Date())))
-        .limit(1);
-      if (payable) throw new ConflictException("已取得繳費資訊且仍在期限內，請依訂單頁的資訊完成繳費");
+      const current = await tx.select().from(paymentAttempts).where(eq(paymentAttempts.orderId, orderId));
+      for (const a of current.filter((c) => c.status === "created" && c.payableUntil)) {
+        const until = a.payableUntil!.getTime();
+        if (until > Date.now()) throw new ConflictException("已取得繳費資訊且仍在期限內，請依訂單頁的資訊完成繳費");
+        if (until + methodInfo(a.method).bufferMinutes * 60_000 > Date.now()) throw new ConflictException("繳費期限剛過，正在確認是否已入帳，請稍後再試");
+      }
+      // 查詢期間另一個分頁已建立付款
+      if (current.length !== previous.length) throw new ConflictException("此訂單已在其他頁面開始付款，請重新整理");
       const hold = order.stockHoldExpiresAt;
       if (hold && hold.getTime() <= Date.now()) throw new ConflictException("付款時間已過，請重新下單");
       // 重新付款可延長保留時間，但次數有限，避免無限期占用庫存
       const extended = hold && previous.length < 3 ? this.holdUntil() : null;
+      const keep = extended && hold && extended > hold ? extended : hold;
       const merchantTradeNo = generateMerchantTradeNo();
       const attempt = await this.createAttempt(tx, order, merchantTradeNo, method);
-      const [updated] = await tx.update(orders).set({ merchantTradeNo, stockHoldExpiresAt: extended ?? hold, updatedAt: new Date() }).where(eq(orders.id, order.id)).returning();
+      const [updated] = await tx.update(orders).set({ merchantTradeNo, stockHoldExpiresAt: keep, updatedAt: new Date() }).where(eq(orders.id, order.id)).returning();
       const items = await tx.query.orderItems.findMany({ where: (i, { eq }) => eq(i.orderId, order.id) });
       return this.checkoutForm(updated, items, attempt);
     });
@@ -206,7 +216,16 @@ export class PaymentTransactionService implements OnModuleInit, OnModuleDestroy 
       .update(paymentAttempts)
       .set({ checkCount: sql`${paymentAttempts.checkCount} + 1`, lastCheckedAt: new Date() })
       .where(eq(paymentAttempts.id, attempt.id));
-    const trade = await provider.queryTrade(attempt);
+    let trade: TradeResult;
+    try {
+      trade = await provider.queryTrade(attempt);
+    } catch (err) {
+      // 沒有真的送出查詢，不計入次數
+      if (err instanceof TradeDeferredError) {
+        await getDb().update(paymentAttempts).set({ checkCount: sql`greatest(${paymentAttempts.checkCount} - 1, 0)` }).where(eq(paymentAttempts.id, attempt.id));
+      }
+      throw err;
+    }
     if (trade.merchantTradeNo !== attempt.merchantTradeNo) throw new TradeUnknownError("查詢回應的訂單編號不符");
     if (trade.state === "refunded" && !["paid", "exception"].includes(attempt.status)) {
       throw new TradeUnknownError("供應商顯示此交易已退款，但系統沒有收款紀錄");
@@ -287,6 +306,10 @@ export class PaymentTransactionService implements OnModuleInit, OnModuleDestroy 
       (attempt.merchantId && attempt.merchantId !== trade.merchantId)
     ) {
       return finish("rejected_binding");
+    }
+    // 供應商確實有這筆交易：記下序號，之後查詢不受查無額度限制
+    if (trade.providerTradeNo && !attempt.providerTradeNo && provider.checkoutLifetimeMs !== null) {
+      await tx.update(paymentAttempts).set({ providerTradeNo: trade.providerTradeNo }).where(eq(paymentAttempts.id, attempt.id));
     }
     if (source === "customer" || source === "return") {
       if (source === "customer" && trade.state === "pending") await this.saveInstructions(tx, order, attempt, trade);

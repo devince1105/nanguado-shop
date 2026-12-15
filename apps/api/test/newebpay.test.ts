@@ -66,7 +66,7 @@ const paid = (o: Placed, over: object = {}, outer: object = {}) => sealed({ Stat
 
 const taipeiDate = (days: number) => new Date(Date.now() + 8 * 3600_000 + days * 86_400_000).toISOString().slice(0, 10);
 const issued = (o: Placed, over: object = {}) =>
-  sealed({ Status: "SUCCESS", Message: "取號成功", Result: result(o, { PaymentType: "VACC", BankCode: "031", CodeNo: "9900012345678", ExpireDate: taipeiDate(1), ExpireTime: "23:59:59", ...over }) });
+  sealed({ Status: "SUCCESS", Message: "取號成功", Result: result(o, { PaymentType: "VACC", BankCode: "031", CodeNo: "9900012345678", ExpireDate: taipeiDate(1), ExpireTime: "235959", ...over }) });
 
 /** 模擬藍新 API；依路徑回應並記錄送出的內容 */
 function gateway(reply: (path: string, body: Record<string, string>) => object | Error) {
@@ -282,6 +282,23 @@ describe("ATM 取號", () => {
     await send("notify", paid(o, { PaymentType: "VACC" })).expect(200);
     expect(await order(o.id)).toMatchObject({ status: "cancelled", reviewReason: "paid_after_cancel" });
   });
+  it("已取號但內容無法解讀：不可取消訂單", async () => {
+    const { o } = await place("atm");
+    await age(o.id, 40);
+    await lapse(o.id);
+    gateway((_, b) => queried(b, { TradeStatus: "0", PaymentType: "VACC", PayTime: "", PayInfo: "new-format", ExpireDate: `${taipeiDate(1)} 23:59:59` }));
+    await expiry();
+    expect((await order(o.id)).status).toBe("pending");
+  });
+  it("期限剛過的緩衝期間不可重新付款，也不縮短庫存保留", async () => {
+    const { o, token } = await place("atm");
+    await send("customer", issued(o));
+    const hold = (await order(o.id)).stockHoldExpiresAt;
+    await getDb().update(paymentAttempts).set({ payableUntil: new Date(Date.now() - 60_000), instructions: null }).where(eq(paymentAttempts.orderId, o.id));
+    gateway((_, b) => queried(b, { TradeStatus: "0", PaymentType: "VACC", PayTime: "" , ExpireDate: "" }));
+    expect((await t.call("post", `/orders/${o.id}/repay`, { token }).expect(409)).body.message).toContain("剛過");
+    expect((await order(o.id)).stockHoldExpiresAt).toEqual(hold);
+  });
   it("超商代碼格式", async () => {
     const { o } = await place("cvs_code");
     await send("customer", issued(o, { PaymentType: "CVS", BankCode: undefined, CodeNo: "LLL24112900001" }));
@@ -372,6 +389,33 @@ describe("查詢與額度", () => {
     await expect(provider.queryTrade(a)).rejects.toThrow("上限");
     expect(locked).toHaveLength(1);
   });
+  it("查無額度用完時：已知交易仍可查詢；排隊中的不計次數，也不提早轉人工", async () => {
+    const known = await place();
+    await send("return", paid(known.o));
+    const { o, token } = await place();
+    gateway(() => NOT_FOUND);
+    const a = await attemptOf(o.id);
+    for (let i = 0; i < 10; i++) await provider.queryTrade(a);
+    await t.call("post", `/orders/${o.id}/repay`, { token }).expect(409);
+    expect((await attemptOf(o.id)).checkCount).toBe(0);
+    await age(o.id, 60);
+    await getDb().update(orders).set({ stockHoldExpiresAt: new Date(Date.now() - 30 * 3600_000) }).where(eq(orders.id, o.id));
+    await getDb().update(paymentAttempts).set({ lastCheckedAt: null }).where(eq(paymentAttempts.orderId, o.id));
+    await expiry();
+    expect(await order(o.id)).toMatchObject({ status: "pending", reviewReason: null });
+    gateway((_, b) => queried(b));
+    expect((await provider.queryTrade(await attemptOf(known.o.id))).state).toBe("paid");
+  });
+  it("同一訂單未送出的付款頁有上限；並行重新付款只成立一筆", async () => {
+    const { o, token } = await place();
+    const calls = gateway(() => NOT_FOUND);
+    const again = () => t.call("post", `/orders/${o.id}/repay`, { token });
+    expect((await Promise.all([again(), again()])).map((r) => r.status).sort()).toEqual([201, 409]);
+    await again().expect(201);
+    const before = calls.length;
+    expect((await again().expect(409)).body.message).toContain("付款頁");
+    expect(calls).toHaveLength(before);
+  });
   it.each<[string, (b: Record<string, string>) => object | Error]>([
     ["逾時", () => new Error("timeout")],
     ["待銀行確認", (b) => queried(b, { TradeStatus: "0", OrderStatus: "9" })],
@@ -421,7 +465,8 @@ describe("信用卡退款", () => {
     const calls = flow("0");
     expect((await ask(o, attempt.id, 1000).expect(201)).body.status).toBe("succeeded");
     expect(calls.map((c) => c.path).slice(1)).toEqual([CANCEL]);
-    expect(calls[1].body).toMatchObject({ Version: "1.0", Amt: "1000", IndexType: "2", TradeNo: attempt.providerTradeNo });
+    expect(calls[1].body).toMatchObject({ Version: "1.0", Amt: "1000", IndexType: "1", MerchantOrderNo: o.merchantTradeNo });
+    expect(calls[1].body).not.toHaveProperty("TradeNo");
     expect((await attemptOf(o.id)).refundedAmount).toBe(1000);
   });
   it("等待請款：先取消請款再取消授權；部分退款不送出", async () => {
@@ -471,6 +516,30 @@ describe("信用卡退款", () => {
     await t.app.get(RefundService).syncSubmitted();
     expect((await getDb().query.refunds.findFirst({ where: eq(refunds.id, r.id) }))!.status).toBe("succeeded");
     expect(later.every((c) => c.path.endsWith("QueryTradeInfo"))).toBe(true);
+  });
+  it("送出後程式中斷：轉為結果不明，可查詢或登錄", async () => {
+    const { o, attempt } = await paidOrder();
+    flow("3");
+    const r = (await ask(o, attempt.id, 1000).expect(201)).body;
+    const stuck = (minutes: number) => getDb().update(refunds).set({ status: "processing", updatedAt: new Date(Date.now() - minutes * 60_000) }).where(eq(refunds.id, r.id));
+    await stuck(1);
+    await t.call("post", `/admin/refunds/${r.id}/resolve`, { token: admin, body: { succeeded: true } }).expect(409);
+    await stuck(6);
+    gateway((_, b) => queried(b, { TradeStatus: "6", BackStatus: "3", BackBalance: "0" }));
+    expect((await t.call("post", `/admin/refunds/${r.id}/sync`, { token: admin }).expect(201)).body.status).toBe("succeeded");
+    expect((await attemptOf(o.id)).refundedAmount).toBe(1000);
+  });
+  it("全額退款與付款通知重送並行時不會死結", async () => {
+    for (let i = 0; i < 5; i++) {
+      const { o, attempt } = await paidOrder();
+      await getDb().update(orders).set({ reviewReason: "duplicate_payment" }).where(eq(orders.id, o.id));
+      flow("0");
+      const again = paid(o);
+      const [refunded, ...notified] = await Promise.all([ask(o, attempt.id, 1000), ...Array.from({ length: 6 }, () => send("notify", again))]);
+      expect(refunded.body.status).toBe("succeeded");
+      expect(notified.every((n) => n.status === 200)).toBe(true);
+      expect(await order(o.id)).toMatchObject({ reviewReason: null });
+    }
   });
   it("明確拒絕為失敗並釋出額度；未列出的代碼視為不明", async () => {
     const { o, attempt } = await paidOrder();

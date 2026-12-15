@@ -29,7 +29,7 @@ export const PAYMENT_METHODS = {
   googlepay: instant("Google Pay", "ANDROIDPAY"),
   samsungpay: instant("Samsung Pay", "SAMSUNGPAY"),
   linepay: instant("LINE Pay", "LINEPAY", { cardRefund: false }),
-  webatm: instant("網路 ATM", "WEBATM", { max: 49_999, cardRefund: false }),
+  // WebATM 不可單獨啟用（手冊 4.2.1），與「一次只開一種方式」的設計不相容，因此不提供
   atm: deferred("ATM 轉帳", "VACC", 1, 49_999, 30),
   cvs_code: deferred("超商代碼繳費", "CVS", 30, 20_000, 30),
   // 超商條碼繳費需數日才會入帳

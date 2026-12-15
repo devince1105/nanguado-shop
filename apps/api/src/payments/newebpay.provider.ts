@@ -4,7 +4,7 @@ import { RateLimitService, type Limit } from "../auth/rate-limit.service";
 import { APP_CONFIG, type AppConfig } from "../config/app-config";
 import { buildQuery, checkCode, checkValue, decryptTradeInfo, encryptTradeInfo, safeEqual, tradeSha, type NewebpayKeys } from "./newebpay-crypto";
 import { methodInfo, type PaymentMethod } from "./payment-methods";
-import { parseAmount, parseTaipeiTime, TradeUnknownError, type CheckoutForm, type PaymentProvider, type RefundOutcome, type TradeResult } from "./payment.types";
+import { parseAmount, parseTaipeiTime, TradeDeferredError, TradeUnknownError, type CheckoutForm, type PaymentProvider, type RefundOutcome, type TradeResult } from "./payment.types";
 
 type Fields = Record<string, unknown>;
 type Reply = { status: string; message: string; result: Fields };
@@ -190,9 +190,11 @@ export class NewebpayProvider implements PaymentProvider {
     const cfg = this.cfg;
     try {
       await this.limits.assertAvailable(this.queryLock);
-      await this.limits.assertAvailable(this.missBudget);
+      // 確定存在的交易不受查無額度限制，退款與入帳查詢不會被其他客人的棄單影響
+      const known = attempt.providerTradeNo || attempt.instructions || ["paid", "exception"].includes(attempt.status);
+      if (!known) await this.limits.assertAvailable(this.missBudget);
     } catch {
-      throw new TradeUnknownError("藍新查詢次數已達上限，稍後再試");
+      throw new TradeDeferredError("藍新查詢次數已達上限，稍後再試");
     }
     const trade = { MerchantID: cfg.merchantId, MerchantOrderNo: attempt.merchantTradeNo, Amt: String(attempt.amount) };
     let reply: Reply;
@@ -216,6 +218,11 @@ export class NewebpayProvider implements PaymentProvider {
     const status = text(r.TradeStatus);
     const state = states[status];
     if (!state) throw new TradeUnknownError(`藍新回傳未知狀態 ${status.slice(0, 20)}`);
+    const instructions = state === "pending" ? parseInstructions(r) : undefined;
+    // 已取號但內容無法解讀：帳號可能仍可繳費，不可視為未付款
+    if (state === "pending" && methodInfo(attempt.method).deferred && !instructions && (text(r.PayInfo) || /^[1-9]/.test(text(r.ExpireDate)))) {
+      throw new TradeUnknownError("藍新繳費資訊格式不符");
+    }
     return {
       merchantId: text(r.MerchantID),
       merchantTradeNo: text(r.MerchantOrderNo),
@@ -226,7 +233,7 @@ export class NewebpayProvider implements PaymentProvider {
       providerTradeNo: text(r.TradeNo) || undefined,
       paymentType: text(r.PaymentType).slice(0, 50) || undefined,
       paidAt: state === "paid" ? parseTaipeiTime(r.PayTime) : undefined,
-      instructions: state === "pending" ? parseInstructions(r) : undefined,
+      instructions,
       settlement: ["paid", "refunded"].includes(state) || status === "3" ? this.settlement(r, status) : undefined,
       code: status,
     };
@@ -293,7 +300,8 @@ export class NewebpayProvider implements PaymentProvider {
 
   private async act(path: string, attempt: PaymentAttempt, amount: number, extra: Record<string, string>, accepted: "succeeded" | "submitted"): Promise<RefundOutcome> {
     const cfg = this.cfg;
-    const byTradeNo = Boolean(attempt.providerTradeNo);
+    // 取消授權的兩種編號只能擇一；請退款則兩種皆為必填欄位
+    const byTradeNo = Boolean(attempt.providerTradeNo) && !path.endsWith("/Cancel");
     const data = encryptTradeInfo(
       buildQuery({
         RespondType: "JSON",

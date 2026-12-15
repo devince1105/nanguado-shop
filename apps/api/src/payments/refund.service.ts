@@ -8,6 +8,8 @@ import type { RefundOutcome } from "./payment.types";
 /** 尚未確定失敗的退款都要佔用額度，避免重複退款 */
 const HOLDING: RefundStatus[] = ["processing", "submitted", "unknown", "manual_required", "succeeded"];
 const HOUR_MS = 3600_000;
+/** 供應商呼叫最長約 1 分鐘；超過此時間仍在處理中，代表程式中斷 */
+const STALE_MS = 5 * 60_000;
 
 /** 由供應商回報的狀態判斷退款進度；無法確定時回傳 null，維持原狀 */
 function progress(attempt: PaymentAttempt, refund: Refund): "submitted" | "succeeded" | null {
@@ -33,14 +35,28 @@ export class RefundService implements OnModuleInit, OnModuleDestroy {
   onModuleInit() {
     if (process.env.NODE_ENV === "test") return;
     this.timer = setInterval(() => {
-      void this.syncSubmitted()
+      void this.releaseStale()
+        .then(() => this.syncSubmitted())
         .then(() => this.syncSettlements())
         .catch((err) => this.logger.error("請退款同步失敗", (err as Error).stack));
-    }, HOUR_MS);
+    }, 10 * 60_000);
     this.timer.unref();
   }
   onModuleDestroy() {
     clearInterval(this.timer);
+  }
+
+  /** 送出退款後程式中斷：款項可能已退，轉為結果不明，由查詢或管理員確認 */
+  async releaseStale() {
+    await getDb()
+      .update(refunds)
+      .set({ status: "unknown", note: "處理中斷，請先查詢進度", updatedAt: new Date() })
+      .where(and(eq(refunds.status, "processing"), lt(refunds.updatedAt, new Date(Date.now() - STALE_MS))));
+  }
+
+  /** 固定加鎖順序：訂單 → 付款 → 退款，與付款通知一致 */
+  private lockOrder(tx: Tx, orderId: string) {
+    return tx.select({ id: orders.id }).from(orders).where(eq(orders.id, orderId)).for("update");
   }
 
   /** 銀行需數日完成；每 6 小時查詢一次已受理的退款 */
@@ -77,12 +93,14 @@ export class RefundService implements OnModuleInit, OnModuleDestroy {
   /** 查詢供應商並更新退款狀態；絕不重送退款 */
   async sync(refundId: string): Promise<Refund> {
     const db = getDb();
+    await this.releaseStale();
     const found = await db.query.refunds.findFirst({ where: eq(refunds.id, refundId) });
     const attempt = found && (await db.query.paymentAttempts.findFirst({ where: eq(paymentAttempts.id, found.attemptId) }));
     if (!found || !attempt) throw new NotFoundException("找不到退款紀錄");
     if (!["submitted", "unknown"].includes(found.status)) throw new ConflictException("此退款不需要查詢");
     await this.payments.reconcile(attempt);
     return db.transaction(async (tx) => {
+      await this.lockOrder(tx, found.orderId);
       const [current] = await tx.select().from(paymentAttempts).where(eq(paymentAttempts.id, attempt.id)).for("update");
       const [refund] = await tx.select().from(refunds).where(eq(refunds.id, refundId)).for("update");
       if (!["submitted", "unknown"].includes(refund.status)) return refund;
@@ -97,6 +115,7 @@ export class RefundService implements OnModuleInit, OnModuleDestroy {
   ): Promise<Refund> {
     const db = getDb();
     const { refund, attempt, created } = await db.transaction(async (tx) => {
+      await this.lockOrder(tx, orderId);
       const [attempt] = await tx.select().from(paymentAttempts).where(eq(paymentAttempts.id, input.attemptId)).for("update");
       if (!attempt || attempt.orderId !== orderId) throw new NotFoundException("找不到付款紀錄");
 
@@ -132,7 +151,22 @@ export class RefundService implements OnModuleInit, OnModuleDestroy {
       // 例外代表結果不明，不可自動重送
       outcome = await provider.refund(attempt, input.amount, input.idempotencyKey).catch((): RefundOutcome => ({ state: "unknown" }));
     }
-    return db.transaction((tx) => this.finish(tx, refund.id, outcome.state, outcome));
+    // 款項可能已退，結果必須寫入；仍失敗時由 releaseStale 轉為結果不明
+    for (let tries = 1; ; tries++) {
+      try {
+        return await db.transaction(async (tx) => {
+          await this.lockOrder(tx, orderId);
+          const [current] = await tx.select().from(refunds).where(eq(refunds.id, refund.id)).for("update");
+          // 已由查詢或管理員登錄結果，不可重複計入
+          if (!["processing", "unknown"].includes(current.status)) return current;
+          return this.finish(tx, refund.id, outcome.state, outcome);
+        });
+      } catch (err) {
+        this.logger.error(`退款 ${refund.id} 結果 ${outcome.state} 寫入失敗（第 ${tries} 次）`, (err as Error).stack);
+        if (tries >= 3) throw err;
+        await new Promise((r) => setTimeout(r, 200 * tries));
+      }
+    }
   }
 
   /** 請款結果以供應商查詢為準；不改變訂單的付款狀態 */
@@ -149,9 +183,12 @@ export class RefundService implements OnModuleInit, OnModuleDestroy {
 
   /** 管理員於金流商後台確認結果後登錄 */
   async resolve(refundId: string, succeeded: boolean, providerRef?: string): Promise<Refund> {
+    await this.releaseStale();
+    const found = await getDb().query.refunds.findFirst({ where: eq(refunds.id, refundId) });
+    if (!found) throw new NotFoundException("找不到退款紀錄");
     return getDb().transaction(async (tx) => {
+      await this.lockOrder(tx, found.orderId);
       const [refund] = await tx.select().from(refunds).where(eq(refunds.id, refundId)).for("update");
-      if (!refund) throw new NotFoundException("找不到退款紀錄");
       if (!["manual_required", "unknown", "submitted"].includes(refund.status)) throw new ConflictException("此退款已有結果");
       return this.finish(tx, refund.id, succeeded ? "succeeded" : "failed", { providerRef: providerRef ?? refund.providerRef ?? undefined, note: refund.note ?? undefined });
     });

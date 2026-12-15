@@ -21,7 +21,7 @@ async function fakeGateway(context: BrowserContext) {
     const f = Object.fromEntries(new URLSearchParams(decryptTradeInfo(outer.get("TradeInfo")!, NEWEBPAY)));
     sent.push(f);
     const reply = f.VACC
-      ? seal({ ...base(f), PaymentType: "VACC", BankCode: "031", CodeNo: "9900012345678", ExpireDate: f.ExpireDate.replace(/(\d{4})(\d\d)(\d\d)/, "$1-$2-$3"), ExpireTime: "23:59:59" })
+      ? seal({ ...base(f), PaymentType: "VACC", BankCode: "031", CodeNo: "9900012345678", ExpireDate: f.ExpireDate.replace(/(\d{4})(\d\d)(\d\d)/, "$1-$2-$3"), ExpireTime: "235959" })
       : paid(f, "CREDIT");
     const inputs = Object.entries(reply).map(([k, v]) => `<input type="hidden" name="${k}" value="${v}">`).join("");
     return route.fulfill({
