@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
@@ -152,45 +153,22 @@ export class ProductsService {
   }
 
   /** 部分更新（含上下架 isActive、庫存調整） */
-  async update(id: string, dto: UpdateProductDto) {
-    const db = getDb();
-    const existing = await db.query.products.findFirst({
-      where: eq(products.id, id),
-    });
-    if (!existing) {
-      throw new NotFoundException(`找不到商品：${id}`);
-    }
-
-    if (dto.slug && dto.slug !== existing.slug) {
-      const dup = await db.query.products.findFirst({
-        where: eq(products.slug, dto.slug),
-      });
-      if (dup) {
-        throw new BadRequestException(`Slug 已被使用：${dto.slug}`);
+  async update(id: string, { expectedUpdatedAt, ...changes }: UpdateProductDto) {
+    return getDb().transaction(async (tx) => {
+      // 與下單共用同一把列鎖，避免後台儲存蓋掉剛扣減的庫存
+      const [existing] = await tx.select().from(products).where(eq(products.id, id)).for("update");
+      if (!existing) throw new NotFoundException(`找不到商品：${id}`);
+      if (expectedUpdatedAt && new Date(expectedUpdatedAt).getTime() !== existing.updatedAt.getTime()) {
+        throw new ConflictException("此商品在您編輯期間已有異動（例如新訂單扣了庫存），請重新開啟後再修改庫存");
       }
-    }
-
-    const [updated] = await db
-      .update(products)
-      .set({
-        ...(dto.name !== undefined && { name: dto.name }),
-        ...(dto.slug !== undefined && { slug: dto.slug }),
-        ...(dto.description !== undefined && { description: dto.description }),
-        ...(dto.price !== undefined && { price: dto.price }),
-        ...(dto.compareAtPrice !== undefined && {
-          compareAtPrice: dto.compareAtPrice,
-        }),
-        ...(dto.categoryId !== undefined && { categoryId: dto.categoryId }),
-        ...(dto.images !== undefined && { images: dto.images }),
-        ...(dto.variants !== undefined && { variants: dto.variants }),
-        ...(dto.variantStock !== undefined && { variantStock: dto.variantStock }),
-        ...(dto.stock !== undefined && { stock: dto.stock }),
-        ...(dto.isActive !== undefined && { isActive: dto.isActive }),
-        updatedAt: new Date(),
-      })
-      .where(eq(products.id, id))
-      .returning();
-    return updated;
+      if (changes.slug && changes.slug !== existing.slug) {
+        const dup = await tx.query.products.findFirst({ where: eq(products.slug, changes.slug) });
+        if (dup) throw new BadRequestException(`Slug 已被使用：${changes.slug}`);
+      }
+      // 欄位已由 DTO 白名單過濾；undefined 不會寫入
+      const [updated] = await tx.update(products).set({ ...changes, updatedAt: new Date() }).where(eq(products.id, id)).returning();
+      return updated;
+    });
   }
 
   /** 刪除商品；已有訂單紀錄時擋下（保留歷史快照），請改用下架 */

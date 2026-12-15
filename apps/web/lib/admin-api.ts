@@ -86,7 +86,7 @@ export function createProduct(token: string, dto: ProductFormDto) {
 export function updateProduct(
   token: string,
   id: string,
-  dto: Partial<ProductFormDto>,
+  dto: Partial<ProductFormDto> & { expectedUpdatedAt?: string },
 ) {
   return adminFetch<Product>(`/products/${id}`, token, {
     method: "PATCH",

@@ -7,6 +7,7 @@ API 啟動時會驗證設定；訊息只含變數名稱，不含值。
 | API 核心 | Render | `DATABASE_URL`、`JWT_SECRET`（≥32 亂數字元）、`API_BASE_URL`、`WEB_BASE_URL`（https） | **拒絕啟動** |
 | 綠界金流 | Render | `ECPAY_MERCHANT_ID/HASH_KEY/HASH_IV` | 停用線上付款 |
 | 綠界物流 | Render | `ECPAY_LOGISTICS_*`、`LOGISTICS_SENDER_NAME/PHONE` | 停用超商取貨 |
+| 下單限制 | Render | `ORDER_MAX_PER_HOUR`、`COD_MAX_OPEN_ORDERS` | 使用預設值 20 / 3；格式錯誤則拒絕啟動 |
 | 綠界發票 | Render | `INVOICE_ENABLED=true`、`ECPAY_INVOICE_*` | 不開立發票 |
 | Google 登入 | Render + Vercel | `GOOGLE_CLIENT_ID`、`NEXT_PUBLIC_GOOGLE_CLIENT_ID` | 停用 Google 登入 |
 | 寄信 | Render | `RESEND_API_KEY` 或 `SMTP_*` | 不寄信 |

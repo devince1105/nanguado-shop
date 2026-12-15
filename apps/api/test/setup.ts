@@ -10,3 +10,7 @@ for (const key of Object.keys(process.env)) {
 }
 // 測試以此標頭模擬不同客戶端 IP
 process.env.CLIENT_IP_HEADER = "x-test-ip";
+
+// 一般測試不受下單次數限制；限制本身由 inventory.test.ts 驗證
+process.env.ORDER_MAX_PER_HOUR = "1000";
+process.env.COD_MAX_OPEN_ORDERS = "1000";

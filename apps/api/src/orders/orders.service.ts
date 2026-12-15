@@ -1,11 +1,13 @@
 import {
   BadRequestException,
+  Inject,
   Injectable,
   ConflictException,
   NotFoundException,
   ServiceUnavailableException,
 } from "@nestjs/common";
 import {
+  cartItems,
   getDb,
   orders,
   orderItems,
@@ -14,7 +16,9 @@ import {
   type Order,
   type Tx,
 } from "@repo/db";
-import { and, count, desc, eq, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { RateLimitService } from "../auth/rate-limit.service";
+import { APP_CONFIG, type AppConfig } from "../config/app-config";
 import { CartService } from "../cart/cart.service";
 import { LogisticsRejectedError, EcpayLogisticsService } from "../ecpay/ecpay-logistics.service";
 import { InventoryService, type StockLine } from "../inventory/inventory.service";
@@ -82,6 +86,8 @@ export class OrdersService {
     private readonly jobs: OrderJobsService,
     private readonly ecpayInvoiceService: EcpayInvoiceService,
     private readonly ecpayLogisticsService: EcpayLogisticsService,
+    private readonly rateLimit: RateLimitService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   async create(dto: CreateOrderDto & { userId: string }) {
@@ -140,8 +146,8 @@ export class OrdersService {
     const db = getDb();
 
     // 取得下單商品清單（購物車或直接購買）
-    const fromCart = !dto.items?.length;
-    let lineItems: StockLine[];
+    let lineItems: StockLine[] = [];
+    let cartItemIds: string[] = [];
     if (dto.items?.length) {
       lineItems = dto.items.map((item) => ({
         productId: item.productId,
@@ -153,17 +159,20 @@ export class OrdersService {
       if (!cart.items.length) {
         throw new BadRequestException("購物車是空的");
       }
-      lineItems = cart.items.map((item) => ({
-        productId: item.productId,
-        quantity: item.quantity,
-        selectedVariant: item.selectedVariant ?? null,
-      }));
+      cartItemIds = cart.items.map((item) => item.id);
     } else {
       throw new BadRequestException("請提供 userId、sessionId 或 items");
     }
 
     const isCod = dto.paymentMethod === "cvs_cod";
-    const { order, attempt } = await db.transaction(async (tx) => {
+    await this.rateLimit.consume({ name: "order", subject: dto.userId, max: this.config.orderLimits.perHour, windowSec: 3600 });
+    const { order, attempt, taken } = await db.transaction(async (tx) => {
+      if (isCod) await this.assertCodAllowed(tx, dto.userId, dto.recipientPhone);
+      // 在同一交易內取走購物車項目：連點或並行送出時，同一份購物車只會成立一筆訂單
+      const taken = cartItemIds.length ? await tx.delete(cartItems).where(inArray(cartItems.id, cartItemIds)).returning() : [];
+      if (taken.length !== cartItemIds.length) throw new ConflictException("購物車內容已變更，請重新確認後再送出");
+      if (cartItemIds.length) lineItems = taken;
+
       // 鎖定商品後才檢查庫存與取價，並合併相同商品規格，避免拆列繞過或並行超賣
       const locked = await this.inventory.lock(tx, lineItems.map((i) => i.productId));
       const lines = this.inventory.assertAvailable(locked, lineItems);
@@ -216,14 +225,13 @@ export class OrdersService {
         // 貨到付款下單即承諾出貨：同一交易內扣庫存；此編號供物流通知對應訂單
         await tx.insert(paymentAttempts).values({ orderId: order.id, merchantTradeNo, provider: "cod", amount: order.totalAmount });
         await this.inventory.deductForOrder(tx, order.id);
-        return { order, attempt: null };
+        return { order, attempt: null, taken };
       }
-      return { order, attempt: await this.payments.createAttempt(tx, order, merchantTradeNo) };
+      return { order, attempt: await this.payments.createAttempt(tx, order, merchantTradeNo), taken };
     });
 
     const created = await this.getById(order.id);
     if (attempt) {
-      if (fromCart) await this.cartService.clearCart(dto.sessionId || "", dto.userId);
       return { ...created, payment: this.payments.checkoutForm(created, created.items, attempt) };
     }
 
@@ -232,18 +240,37 @@ export class OrdersService {
       await this.jobs.saveShipment(db, order.id, info);
     } catch (err) {
       if (err instanceof LogisticsRejectedError || err instanceof ServiceUnavailableException) {
-        // 確定沒有建單：回補庫存並移除訂單，購物車保留讓使用者重試
+        // 確定沒有建單：回補庫存、移除訂單並還原購物車，讓使用者重試
         await db.transaction(async (tx) => {
           await this.inventory.restockForOrder(tx, order.id);
           await tx.delete(orders).where(eq(orders.id, order.id));
+          if (taken.length) await tx.insert(cartItems).values(taken);
         });
         throw err;
       }
       // 逾時等結果不明的情況：保留訂單，由背景作業先回查再決定是否建單，避免重複
       await this.jobs.enqueue(db, order.id, "logistics", 60_000);
     }
-    if (fromCart) await this.cartService.clearCart(dto.sessionId || "", dto.userId);
     return { ...(await this.getById(order.id)), payment: null };
+  }
+
+  /**
+   * 貨到付款未經付款就會扣庫存與建立物流，限制同一會員或同一收件電話未完成的筆數。
+   * 以交易鎖排隊（先會員、後電話），避免並行下單繞過上限。
+   */
+  private async assertCodAllowed(tx: Tx, userId: string, phone: string) {
+    const max = this.config.orderLimits.openCod;
+    for (const [key, match] of [
+      [`cod:user:${userId}`, eq(orders.userId, userId)],
+      [`cod:phone:${phone}`, eq(orders.recipientPhone, phone)],
+    ] as const) {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
+      const [{ open }] = await tx
+        .select({ open: count() })
+        .from(orders)
+        .where(and(match, eq(orders.paymentType, "CVS_COD"), inArray(orders.status, ["pending", "shipped"])));
+      if (open >= max) throw new ConflictException("尚有未完成取貨的貨到付款訂單，請完成取貨後再下單，或改用線上付款");
+    }
   }
 
   async getById(id: string) {
