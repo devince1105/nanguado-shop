@@ -2,6 +2,7 @@ import { BadRequestException, Inject, Injectable, ServiceUnavailableException } 
 import { APP_CONFIG, type AppConfig } from "../config/app-config";
 import { EcpayService } from "@repo/ecpay";
 import type { Order, OrderItem } from "@repo/db";
+import { customerFor } from "./sandbox-data";
 import { formatTradeDate } from "./trade-date";
 
 export const CVS_SUB_TYPES = ["UNIMARTC2C", "FAMIC2C", "HILIFEC2C"];
@@ -45,7 +46,8 @@ export class EcpayLogisticsService {
     items: OrderItem[],
     isCollection: "Y" | "N",
   ): Promise<LogisticsOrder> {
-    const { merchantId, baseUrl, ecpay } = this.service;
+    const { merchantId, baseUrl, ecpay, mode } = this.service;
+    const customer = customerFor(mode, order);
     const action = `${baseUrl}/Express/Create`;
     const apiBase = this.config.apiBaseUrl;
     // 寄件人資料屬個資，由環境變數提供，不寫在公開程式碼
@@ -76,9 +78,9 @@ export class EcpayLogisticsService {
       IsCollection: isCollection,
       SenderName: senderName,
       SenderCellPhone: senderPhone,
-      ReceiverName: order.recipientName.trim().slice(0, 10),
-      ReceiverCellPhone: order.recipientPhone.trim(),
-      ReceiverEmail: order.recipientEmail.trim(),
+      ReceiverName: customer.recipientName.trim().slice(0, 10),
+      ReceiverCellPhone: customer.recipientPhone.trim(),
+      ReceiverEmail: customer.recipientEmail.trim(),
       ReceiverStoreID: order.cvsStoreId || "",
       ServerReplyURL: `${apiBase}/api/v1/ecpay/logistics-status`,
     };

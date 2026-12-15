@@ -430,7 +430,9 @@ export class OrdersService {
 
     const result = await this.ecpayInvoiceService.voidInvoice(order.invoiceNo, order.invoiceDate);
     if (!result.success) {
-      throw new BadRequestException(`發票作廢失敗：${result.message}`);
+      // 可能是前次已作廢但未收到回應：回查確認，讓重試得以完成
+      const current = await this.ecpayInvoiceService.findByOrder(order).catch(() => null);
+      if (!current?.voided) throw new BadRequestException(`發票作廢失敗：${result.message}`);
     }
 
     await db

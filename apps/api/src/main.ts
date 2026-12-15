@@ -9,6 +9,8 @@ import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import { AppModule } from "./app.module";
+import { AppLogger } from "./common/app-logger";
+import { redact } from "./common/redact";
 import { configureApp } from "./app.setup";
 import { ConfigError, loadConfig } from "./config/app-config";
 
@@ -16,7 +18,7 @@ async function bootstrap() {
   // 先驗證設定再建立應用程式：不安全的設定直接拒絕啟動
   const { appEnv } = loadConfig();
   const swaggerEnabled = ["development", "test"].includes(appEnv);
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: new AppLogger() });
   const config = configureApp(app);
   for (const warning of config.warnings) console.warn(`⚠️ ${warning}`);
 
@@ -42,6 +44,6 @@ async function bootstrap() {
 }
 
 bootstrap().catch((err) => {
-  console.error(err instanceof ConfigError ? `❌ ${err.message}` : err);
+  console.error(err instanceof ConfigError ? `❌ ${err.message}` : redact(err));
   process.exit(1);
 });
