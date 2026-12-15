@@ -4,6 +4,7 @@
 |---|---|---|
 | 帳號：email、姓名、電話、地址、密碼雜湊 | `users` | 資料庫服務（Neon） |
 | 登入：IP、瀏覽器資訊 | `sessions` | 同上 |
+| 管理員操作紀錄：操作者、對象編號、IP | `admin_audit_log` | 同上 |
 | 訂單收件人、門市、發票資訊 | `orders` | 綠界物流、綠界發票（啟用時） |
 | 付款：訂單編號、金額、商品名稱 | `payment_attempts`、`payment_events` | 綠界或藍新 |
 | 信件：email、訂單內容、驗證碼 | 不儲存內容 | Resend 或 SMTP 業者 |

@@ -4,7 +4,7 @@ import { and, eq, gt, lt, sql } from "drizzle-orm";
 import { createHmac, randomInt, randomUUID, timingSafeEqual } from "crypto";
 import { APP_CONFIG, type AppConfig } from "../config/app-config";
 
-export type CodePurpose = "register" | "reset";
+export type CodePurpose = "register" | "reset" | "mfa";
 export const CODE_TTL_MINUTES = 10;
 export const CODE_MAX_ATTEMPTS = 5;
 

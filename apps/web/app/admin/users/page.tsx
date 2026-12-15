@@ -5,6 +5,7 @@ import {
   deleteAdminUser,
   getAdminUserOrders,
   getAdminUsers,
+  resetUserMfa,
   updateUserRole,
 } from "@/lib/admin-api";
 import { formatPrice } from "@/lib/api";
@@ -72,6 +73,17 @@ export default function AdminUsersPage() {
       showToast(err instanceof Error ? err.message : "載入訂單失敗", "error");
     } finally {
       setOrdersLoading(false);
+    }
+  }
+
+  async function handleResetMfa(user: AdminUser) {
+    if (!token) return;
+    if (!window.confirm(`確定要重設「${user.name ?? user.email}」的兩步驟驗證嗎？請先以電話或當面確認是本人提出。對方會被登出，下次登入時需重新設定。`)) return;
+    try {
+      await resetUserMfa(token, user.id);
+      showToast("已重設兩步驟驗證");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "重設失敗", "error");
     }
   }
 
@@ -222,6 +234,17 @@ export default function AdminUsersPage() {
                     <td className="px-4 py-3 text-right">
                       {me?.id !== user.id && (
                         <div className="flex items-center justify-end gap-1">
+                          {user.role === "admin" && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleResetMfa(user);
+                              }}
+                              className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-neutral-600 hover:bg-neutral-100"
+                            >
+                              重設驗證
+                            </button>
+                          )}
                           <button
                             onClick={(e) => {
                               e.stopPropagation();

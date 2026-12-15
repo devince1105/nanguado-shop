@@ -6,6 +6,8 @@ import { redact } from "./redact";
 
 const requestId = new AsyncLocalStorage<string>();
 
+export const currentRequestId = () => requestId.getStore();
+
 /** 為每個請求產生編號並回傳給用戶端；不採用外部傳入的值，避免偽造 log */
 export function requestIdMiddleware(_req: Request, res: Response, next: NextFunction) {
   const id = randomUUID();

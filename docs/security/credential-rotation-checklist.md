@@ -7,7 +7,7 @@
 |---|---|---|---|
 | 1 | 管理員密碼（14 字元以上、不與他處共用） | 後台「帳號設定」，或以新 `ADMIN_PASSWORD` 執行 `seed:admin` | 舊密碼失效 |
 | 2 | 檢查並移除不認得的管理員 | 後台「會員管理」 | — |
-| 3 | `JWT_SECRET`（`openssl rand -base64 48`） | Render | **所有人會被登出** |
+| 3 | `JWT_SECRET`（`openssl rand -base64 48`） | Render | **所有人會被登出**；管理員須以復原碼登入並重新設定驗證器 |
 | 4 | Neon 資料庫密碼 | Neon → Roles，再更新 Render `DATABASE_URL` | 更新前 API 會短暫無法連線 |
 | 5 | Cloudflare R2 金鑰（限單一 bucket、Object Read & Write） | Cloudflare → R2 → API Tokens | 圖片上傳 |
 | 6 | Resend API key（限 Sending access、單一網域） | Resend → API Keys | 寄信 |

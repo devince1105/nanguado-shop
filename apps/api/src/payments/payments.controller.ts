@@ -4,7 +4,7 @@ import { SkipThrottle } from "@nestjs/throttler";
 import { getDb, orderJobs, orders, paymentAttempts, paymentEvents, refunds } from "@repo/db";
 import { IsBoolean, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from "class-validator";
 import { desc, eq, inArray, isNotNull } from "drizzle-orm";
-import { AdminGuard } from "../auth/admin.guard";
+import { AdminGuard, RequireRecentMfa } from "../auth/admin.guard";
 import { CurrentUser } from "../auth/current-user.decorator";
 import { EcpayLogisticsService } from "../ecpay/ecpay-logistics.service";
 import { OrderJobsService } from "./order-jobs.service";
@@ -99,11 +99,13 @@ export class AdminPaymentsController {
   }
 
   @Post("orders/:id/refunds")
+  @RequireRecentMfa()
   refund(@Param("id", ParseUUIDPipe) id: string, @Body() dto: RefundDto, @CurrentUser() admin: { userId: string }) {
     return this.refundService.request(id, admin.userId, dto);
   }
 
   @Post("refunds/:id/resolve")
+  @RequireRecentMfa()
   resolveRefund(@Param("id", ParseUUIDPipe) id: string, @Body() dto: ResolveRefundDto) {
     return this.refundService.resolve(id, dto.succeeded, dto.providerRef);
   }

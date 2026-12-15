@@ -8,7 +8,7 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
-import { AdminGuard } from "../auth/admin.guard";
+import { AdminGuard, RequireRecentMfa } from "../auth/admin.guard";
 import { CurrentUser } from "../auth/current-user.decorator";
 import { IsIn } from "class-validator";
 import { ORDER_STATUSES, OrdersService } from "../orders/orders.service";
@@ -48,6 +48,7 @@ export class AdminOrdersController {
   }
 
   @Patch(":id/void-invoice")
+  @RequireRecentMfa()
   voidInvoice(@Param("id") id: string) {
     return this.ordersService.voidInvoice(id);
   }

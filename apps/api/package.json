@@ -7,7 +7,8 @@
     "dev": "nest start --watch",
     "start": "node dist/main.js",
     "lint": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "admin:mfa": "node dist/admin-mfa.cli.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1086.0",

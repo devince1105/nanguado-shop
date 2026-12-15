@@ -14,11 +14,14 @@ import { OAuth2Client } from "google-auth-library";
 import { CartService } from "../cart/cart.service";
 import { APP_CONFIG, type AppConfig } from "../config/app-config";
 import { MailService } from "../mail/mail.service";
+import { assertRecentMfa } from "./admin.guard";
+import { AuditService } from "./audit.service";
 import { AuthCodeService, CODE_TTL_MINUTES } from "./auth-code.service";
 import { ipBucket } from "./client-ip";
 import type { ChangePasswordDto, GoogleLoginDto, ResetPasswordDto, UpdateProfileDto } from "./dto/auth-others.dto";
 import type { LoginDto } from "./dto/login.dto";
 import type { RegisterDto } from "./dto/register.dto";
+import { MfaService } from "./mfa.service";
 import { RateLimitService } from "./rate-limit.service";
 import { SessionService, type AuthUser } from "./session.service";
 
@@ -51,6 +54,8 @@ export class AuthService {
     private readonly sessions: SessionService,
     private readonly limits: RateLimitService,
     private readonly codes: AuthCodeService,
+    private readonly audit: AuditService,
+    private readonly mfa: MfaService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -60,7 +65,12 @@ export class AuthService {
         .mergeCart(cartSessionId, user.id)
         .catch((err) => this.logger.error("合併購物車失敗", (err as Error).stack));
     }
+    this.auditAdmin(user, "auth.login", "success", meta);
     return { token: await this.sessions.create(user, meta.userAgent), user: publicUser(user) };
+  }
+
+  private auditAdmin(user: Pick<User, "id" | "role"> | undefined, action: string, result: "success" | "failed", meta?: RequestMeta) {
+    if (user?.role === "admin") this.audit.recordInBackground({ actorId: user.id, action, result, ip: meta?.ip });
   }
 
   private assertPassword(password: string, email: string, role = "customer") {
@@ -168,6 +178,7 @@ export class AuthService {
       await tx.update(users).set({ passwordHash }).where(eq(users.id, user.id));
       await this.sessions.revokeAll(user.id, "password_reset", undefined, tx);
     });
+    this.auditAdmin(user, "auth.password_reset", "success");
     this.notifyPasswordChanged(email);
     return { success: true, message: "密碼已重設，請以新密碼登入" };
   }
@@ -191,6 +202,7 @@ export class AuthService {
     const user = await getDb().query.users.findFirst({ where: eq(users.email, email) });
     const matches = await bcrypt.compare(dto.password, user?.passwordHash ?? DUMMY_HASH);
     if (!user || !matches || user.disabledAt) {
+      this.auditAdmin(user, "auth.login", "failed", meta);
       await Promise.allSettled([this.limits.consume(byAccountIp), this.limits.consume(byAccount)]);
       throw new UnauthorizedException("電子郵件或密碼錯誤");
     }
@@ -250,6 +262,7 @@ export class AuthService {
   }
 
   async changePassword(current: AuthUser, dto: ChangePasswordDto) {
+    if (current.role === "admin" && (await this.mfa.enabled(current.userId))) assertRecentMfa(current);
     const limit = { name: "change-password-fail", subject: current.userId, max: 5, windowSec: 15 * MINUTE };
     await this.limits.assertAvailable(limit);
     const user = await getDb().query.users.findFirst({ where: eq(users.id, current.userId) });
@@ -266,6 +279,7 @@ export class AuthService {
       await tx.update(users).set({ passwordHash }).where(eq(users.id, user.id));
       await this.sessions.revokeAll(user.id, "password_change", current.sessionId, tx);
     });
+    this.auditAdmin(user, "auth.password_change", "success");
     this.notifyPasswordChanged(user.email);
     return { success: true };
   }

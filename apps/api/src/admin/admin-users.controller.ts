@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -6,11 +7,13 @@ import {
   Param,
   ParseUUIDPipe,
   Patch,
+  Post,
   Query,
   UseGuards,
 } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
-import { AdminGuard } from "../auth/admin.guard";
+import { AdminGuard, RequireRecentMfa } from "../auth/admin.guard";
+import { MfaService } from "../auth/mfa.service";
 import { CurrentUser } from "../auth/current-user.decorator";
 import { IsBoolean, IsIn } from "class-validator";
 import { AdminUsersService } from "./admin-users.service";
@@ -30,7 +33,10 @@ class SetDisabledDto {
 @Controller("admin/users")
 @UseGuards(AdminGuard)
 export class AdminUsersController {
-  constructor(private readonly adminUsersService: AdminUsersService) {}
+  constructor(
+    private readonly adminUsersService: AdminUsersService,
+    private readonly mfa: MfaService,
+  ) {}
 
   @Get()
   list(
@@ -51,6 +57,7 @@ export class AdminUsersController {
   }
 
   @Patch(":id/role")
+  @RequireRecentMfa()
   updateRole(
     @Param("id") id: string,
     @Body() body: SetRoleDto,
@@ -60,6 +67,7 @@ export class AdminUsersController {
   }
 
   @Patch(":id/status")
+  @RequireRecentMfa()
   setDisabled(
     @Param("id", ParseUUIDPipe) id: string,
     @Body() body: SetDisabledDto,
@@ -68,7 +76,16 @@ export class AdminUsersController {
     return this.adminUsersService.setDisabled(id, body.disabled, operator.userId);
   }
 
+  /** 協助遺失手機與復原碼的其他管理員 */
+  @Post(":id/reset-mfa")
+  @RequireRecentMfa()
+  resetMfa(@Param("id", ParseUUIDPipe) id: string, @CurrentUser() operator: { userId: string }) {
+    if (id === operator.userId) throw new BadRequestException("請改用「帳號設定」更換自己的驗證器");
+    return this.mfa.reset(id);
+  }
+
   @Delete(":id")
+  @RequireRecentMfa()
   remove(
     @Param("id") id: string,
     @CurrentUser() operator: { userId: string },

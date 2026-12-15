@@ -141,7 +141,7 @@ describe("後台權限", () => {
     ["get", "/admin/orders"], ["patch", `/admin/orders/${id}/status`], ["patch", `/admin/orders/${id}/void-invoice`], ["get", "/admin/payment-reviews"], ["get", `/admin/orders/${id}/payments`],
     ["post", `/admin/payments/${id}/reconcile`], ["post", `/admin/orders/${id}/refunds`], ["post", `/admin/refunds/${id}/resolve`],
     ["post", `/admin/orders/${id}/review/resolve`], ["post", `/admin/jobs/${id}/retry`],
-    ["get", "/admin/users"], ["get", `/admin/users/${id}/orders`], ["patch", `/admin/users/${id}/role`], ["patch", `/admin/users/${id}/status`], ["delete", `/admin/users/${id}`],
+    ["get", "/admin/users"], ["get", `/admin/users/${id}/orders`], ["patch", `/admin/users/${id}/role`], ["patch", `/admin/users/${id}/status`], ["delete", `/admin/users/${id}`], ["post", `/admin/users/${id}/reset-mfa`], ["get", "/admin/audit-logs"],
     ["get", "/admin/media"], ["get", "/admin/media/meta"], ["post", "/admin/media"], ["patch", `/admin/media/${id}`], ["delete", `/admin/media/${id}`],
     ["get", "/admin/banners"], ["post", "/admin/banners"], ["patch", `/admin/banners/${id}`], ["delete", `/admin/banners/${id}`],
     ["get", "/admin/pages"], ["patch", "/admin/pages/about"], ["get", "/admin/settings"], ["patch", "/admin/settings"],
