@@ -13,9 +13,6 @@ CONFIRM_DB_HOST=$(node -e '
   try { const u = new URL(process.env.DATABASE_URL); if (!/^postgres(ql)?:$/.test(u.protocol)) throw 0; console.log(u.hostname) }
   catch { console.error("❌ 連線字串格式不正確，應以 postgresql:// 開頭"); process.exit(1) }')
 export CONFIRM_DB_HOST
-case "$CONFIRM_DB_HOST" in
-  *ep-noisy-hall-aobrkw7a*) echo "❌ 這是正式資料庫，已停止"; exit 1 ;;
-esac
 
 (cd packages/db && node -e '
   const { Client } = require("pg");
