@@ -82,7 +82,7 @@ it("不信任使用者自行填寫的 IP 標頭", async () => {
 });
 
 it("設定錯誤時拒絕啟動", () => {
-  const base = { NODE_ENV: "development", DATABASE_URL: "postgresql://x@localhost/x", JWT_SECRET: "0123456789-abcdefghijklmnopqrstuv" };
+  const base = { NODE_ENV: "development", DATABASE_URL: "postgresql://x@localhost/x", JWT_SECRET: "test-only-0123456789-abcdefghijklmnopqrstuv" };
   expect(loadConfig(base).ssrApiKeys).toEqual([]);
   for (const bad of ["short", "a".repeat(40), `${KEY},short`, `${KEY},${OLD},${KEY}1`, base.JWT_SECRET]) {
     expect(() => loadConfig({ ...base, SSR_API_KEY: bad }), bad).toThrow(/SSR_API_KEY/);

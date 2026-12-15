@@ -1,0 +1,3 @@
+# 只列已確認為假值的單一紀錄；不可用來略過真實金鑰
+# 測試用的順序字串（非金鑰），後續 commit 已改用 test-only- 前綴
+9c99b024cf4ecef054499652bb869c4a7d4d3631:apps/api/test/storefront-limit.test.ts:generic-api-key:85
