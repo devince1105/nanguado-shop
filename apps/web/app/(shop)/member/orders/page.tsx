@@ -6,7 +6,7 @@ import React, { useEffect, useState } from "react";
 import { useAuthStore } from "@/lib/store/auth";
 import { API_URL, formatPrice } from "@/lib/api";
 import { useToastStore } from "@/lib/store/toast";
-import type { PaymentForm, Order } from "@/lib/types";
+import { CANCEL_REASONS, type PaymentForm, type Order } from "@/lib/types";
 
 const STATUS_LABELS: Record<string, { text: string; className: string }> = {
   pending: { text: "待付款", className: "bg-amber-50 text-amber-700 border-amber-100" },
@@ -214,6 +214,14 @@ export default function MemberOrdersPage() {
                     >
                       {order.isPaid ? "已付款" : "未付款"}
                     </span>
+                    {order.status === "cancelled" && order.cancelReason && CANCEL_REASONS[order.cancelReason] && (
+                      <span className="text-xs text-neutral-500">{CANCEL_REASONS[order.cancelReason]}</span>
+                    )}
+                    {order.canRepay && order.stockHoldExpiresAt && (
+                      <span className="text-xs text-neutral-500">
+                        請於 {new Date(order.stockHoldExpiresAt).toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" })} 前付款
+                      </span>
+                    )}
 
                     {/* 未付款且有支付表單時顯示付款按鈕 */}
                     {order.canRepay && (

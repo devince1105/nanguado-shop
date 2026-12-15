@@ -20,6 +20,8 @@ const ACTIONS: Record<string, string> = {
   "POST /orders/:id/refunds": "申請退款",
   "POST /refunds/:id/resolve": "確認退款結果",
   "POST /orders/:id/review/resolve": "結案人工處理",
+  "POST /users/:id/cod-reset": "解除貨到付款限制",
+  "POST /orders/:id/uncollected": "標記未取貨",
   "PATCH /users/:id/role": "變更會員角色",
   "PATCH /users/:id/status": "停用或恢復會員",
   "POST /users/:id/reset-mfa": "重設管理員兩步驟驗證",

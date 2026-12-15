@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, UseGuards, ConflictException } from "@nestjs/common";
+import { Body, Controller, Get, Header, HttpCode, Inject, NotFoundException, Param, ParseUUIDPipe, Post, UseGuards, ConflictException } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { SkipThrottle } from "@nestjs/throttler";
 import { getDb, orderJobs, orders, paymentAttempts, paymentEvents, refunds } from "@repo/db";
@@ -6,6 +6,7 @@ import { IsBoolean, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min } f
 import { desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { AdminGuard, RequireRecentMfa } from "../auth/admin.guard";
 import { CurrentUser } from "../auth/current-user.decorator";
+import { APP_CONFIG, type AppConfig } from "../config/app-config";
 import { EcpayLogisticsService } from "../ecpay/ecpay-logistics.service";
 import { OrderJobsService } from "./order-jobs.service";
 import { PaymentTransactionService } from "./payment-transaction.service";
@@ -30,6 +31,7 @@ export class PaymentsController {
   constructor(
     private readonly payments: PaymentTransactionService,
     private readonly logistics: EcpayLogisticsService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   /** 藍新 NotifyURL */
@@ -44,7 +46,7 @@ export class PaymentsController {
   /** 結帳頁可用的付款 / 配送方式 */
   @Get("options")
   options() {
-    return { onlinePayment: this.payments.available, storePickup: this.logistics.enabled };
+    return { onlinePayment: this.payments.available, storePickup: this.logistics.enabled, codMaxAmount: this.config.orderLimits.codMaxAmount };
   }
 }
 

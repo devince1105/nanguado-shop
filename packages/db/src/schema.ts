@@ -78,6 +78,8 @@ export const users = pgTable("users", {
   isEmailVerified: boolean("is_email_verified").notNull().default(false),
   /** 停用時間；非 null 即不可登入，既有 Session 一併失效 */
   disabledAt: timestamp("disabled_at", { withTimezone: true }),
+  /** 人工解除貨到付款限制的時間；此前的未取貨不再計入 */
+  codResetAt: timestamp("cod_reset_at", { withTimezone: true }),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
@@ -154,6 +156,12 @@ export const orders = pgTable("orders", {
   /** 需要人工處理的原因；null 表示正常 */
   reviewReason: varchar("review_reason", { length: 40 }),
   reviewAt: timestamp("review_at", { withTimezone: true }),
+  /** 未付款訂單的庫存保留期限；null 表示未保留，也不會自動取消 */
+  stockHoldExpiresAt: timestamp("stock_hold_expires_at", { withTimezone: true }),
+  /** payment_expired / uncollected；人工取消為 null */
+  cancelReason: varchar("cancel_reason", { length: 40 }),
+  uncollectedAt: timestamp("uncollected_at", { withTimezone: true }),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });

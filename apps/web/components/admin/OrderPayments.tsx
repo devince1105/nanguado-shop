@@ -18,6 +18,7 @@ const REVIEW: Record<string, string> = {
   amount_mismatch: "付款金額與訂單不符，請至金流商後台核對",
   oversold: "已付款但庫存不足，請補貨或退款；物流需人工處理",
   duplicate_payment: "同一訂單重複付款，請退款",
+  payment_unknown: "逾期但無法確認是否已付款，請至金流後台查詢",
   paid_after_cancel: "訂單取消後才收到付款，請退款",
   unexpected_payment: "訂單狀態與付款不符，請人工核對",
   refund_required: "已付款訂單遭取消，請退款",

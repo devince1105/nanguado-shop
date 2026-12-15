@@ -1,5 +1,7 @@
 import { Controller, Get, Inject, Req, UseGuards } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
+import { getDb } from "@repo/db";
+import { sql } from "drizzle-orm";
 import type { Request } from "express";
 import { AdminGuard } from "../auth/admin.guard";
 import { resolveClientIp } from "../auth/client-ip";
@@ -20,7 +22,7 @@ export class AdminEnvironmentController {
 
   /** 唯讀：回報後端目前連線的資料庫屬於正式或開發環境（不含任何帳密） */
   @Get()
-  getEnvironment(@Req() req: Request) {
+  async getEnvironment(@Req() req: Request) {
     const url = process.env.DATABASE_URL ?? "";
     const isProd = PROD_DB_ENDPOINTS.some((ep) => url.includes(ep));
 
@@ -28,7 +30,14 @@ export class AdminEnvironmentController {
     const host = url.match(/@([^./:]+)/)?.[1] ?? null;
     const endpoint = host ? host.replace(/-pooler$/, "") : null;
 
+    // 完成或取消超過保存天數、仍保有收件資料的訂單數。只供評估，系統不會更動這些訂單
+    const { orderPiiDays } = this.config.retention;
+    const { rows } = await getDb().execute(sql`
+      SELECT count(*)::int AS due FROM orders
+      WHERE status IN ('completed', 'cancelled') AND coalesce(completed_at, updated_at AT TIME ZONE 'UTC') < now() - make_interval(days => ${orderPiiDays})`);
+
     return {
+      orderPiiReview: { afterDays: orderPiiDays, orders: rows[0].due },
       environment: isProd ? "production" : "development",
       endpoint,
       appEnv: this.config.appEnv,

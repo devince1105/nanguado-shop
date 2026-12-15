@@ -4,8 +4,8 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useAuthStore } from "@/lib/store/auth";
 import { useToastStore } from "@/lib/store/toast";
 import { formatPrice, API_URL } from "@/lib/api";
-import { getAdminOrders, updateOrderStatus } from "@/lib/admin-api";
-import type { Order } from "@/lib/types";
+import { getAdminOrders, markOrderUncollected, updateOrderStatus } from "@/lib/admin-api";
+import { CANCEL_REASONS, type Order } from "@/lib/types";
 import { OrderPayments } from "@/components/admin/OrderPayments";
 
 const STATUS_LABELS: Record<string, { text: string; className: string }> = {
@@ -70,6 +70,20 @@ export default function AdminOrdersPage() {
         `訂單 ${order.merchantTradeNo} 已更新為「${STATUS_LABELS[newStatus]?.text ?? newStatus}」`,
         "success",
       );
+      await fetchOrders();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "更新失敗", "error");
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const handleUncollected = async (order: Order) => {
+    if (!token || !window.confirm(`確認包裹已由超商退回？\n訂單 ${order.merchantTradeNo} 會取消並計入該會員的未取貨次數。商品驗貨後請自行調整庫存。`)) return;
+    setUpdatingId(order.id);
+    try {
+      await markOrderUncollected(token, order.id);
+      showToast("已標記為未取貨", "success");
       await fetchOrders();
     } catch (err) {
       showToast(err instanceof Error ? err.message : "更新失敗", "error");
@@ -178,6 +192,9 @@ export default function AdminOrdersPage() {
                         >
                           {statusInfo.text}
                         </span>
+                        {order.cancelReason && CANCEL_REASONS[order.cancelReason] && (
+                          <p className="mt-1 text-xs text-neutral-500">{CANCEL_REASONS[order.cancelReason]}</p>
+                        )}
                         {order.reviewReason && (
                           <p className="mt-1 text-xs font-bold text-red-600">⚠️ 待處理</p>
                         )}
@@ -196,6 +213,15 @@ export default function AdminOrdersPage() {
                               className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60 transition-colors"
                             >
                               {isUpdating ? "更新中…" : "標記出貨"}
+                            </button>
+                          )}
+                          {order.status === "shipped" && order.paymentType === "CVS_COD" && (
+                            <button
+                              disabled={isUpdating}
+                              onClick={() => handleUncollected(order)}
+                              className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60 transition-colors"
+                            >
+                              未取貨
                             </button>
                           )}
                           <select

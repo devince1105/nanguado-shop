@@ -84,6 +84,13 @@ export class AdminUsersController {
     return this.mfa.reset(id);
   }
 
+  /** 解除貨到付款限制；未取貨次數重新起算 */
+  @Post(":id/cod-reset")
+  @RequireRecentMfa()
+  resetCod(@Param("id", ParseUUIDPipe) id: string) {
+    return this.adminUsersService.resetCod(id);
+  }
+
   @Delete(":id")
   @RequireRecentMfa()
   remove(

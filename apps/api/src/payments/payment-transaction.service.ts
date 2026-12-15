@@ -1,6 +1,7 @@
-import { ConflictException, Injectable, Logger, NotFoundException, type OnModuleDestroy, type OnModuleInit, ServiceUnavailableException } from "@nestjs/common";
+import { ConflictException, Inject, Injectable, Logger, NotFoundException, type OnModuleDestroy, type OnModuleInit, ServiceUnavailableException } from "@nestjs/common";
 import { getDb, orders, paymentAttempts, paymentEvents, type DbOrTx, type Order, type OrderItem, type PaymentAttempt, type Tx } from "@repo/db";
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { APP_CONFIG, type AppConfig } from "../config/app-config";
 import { InventoryService } from "../inventory/inventory.service";
 import { OrderJobsService } from "./order-jobs.service";
 import { PaymentRouter } from "./payment-router";
@@ -38,6 +39,7 @@ export class PaymentTransactionService implements OnModuleInit, OnModuleDestroy 
     private readonly router: PaymentRouter,
     private readonly inventory: InventoryService,
     private readonly jobs: OrderJobsService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   onModuleInit() {
@@ -70,6 +72,12 @@ export class PaymentTransactionService implements OnModuleInit, OnModuleDestroy 
     return attempt;
   }
 
+  /** 新的庫存保留期限；未啟用保留時為 null */
+  holdUntil(): Date | null {
+    const minutes = this.config.orderLimits.stockHoldMinutes;
+    return minutes ? new Date(Date.now() + minutes * 60_000) : null;
+  }
+
   checkoutForm(order: Order, items: OrderItem[], attempt: PaymentAttempt): CheckoutForm {
     return this.router.byCode(attempt.provider)!.buildCheckout(order, items, attempt);
   }
@@ -98,9 +106,13 @@ export class PaymentTransactionService implements OnModuleInit, OnModuleDestroy 
       if (!order || order.status !== "pending" || order.isPaid || order.paymentType === "CVS_COD") {
         throw new ConflictException("只有待付款的訂單才能重新付款");
       }
+      const hold = order.stockHoldExpiresAt;
+      if (hold && hold.getTime() <= Date.now()) throw new ConflictException("付款時間已過，請重新下單");
+      // 重新付款可延長保留時間，但次數有限，避免無限期占用庫存
+      const extended = hold && previous.length < 3 ? this.holdUntil() : null;
       const merchantTradeNo = generateMerchantTradeNo();
       const attempt = await this.createAttempt(tx, order, merchantTradeNo);
-      const [updated] = await tx.update(orders).set({ merchantTradeNo, updatedAt: new Date() }).where(eq(orders.id, order.id)).returning();
+      const [updated] = await tx.update(orders).set({ merchantTradeNo, stockHoldExpiresAt: extended ?? hold, updatedAt: new Date() }).where(eq(orders.id, order.id)).returning();
       const items = await tx.query.orderItems.findMany({ where: (i, { eq }) => eq(i.orderId, order.id) });
       return this.checkoutForm(updated, items, attempt);
     });

@@ -42,7 +42,19 @@ export type AppConfig = {
   /** 新訂單使用的金流；既有交易一律沿用原供應商 */
   paymentProvider: PaymentProviderCode;
   newebpay: ServiceConfig;
-  orderLimits: { perHour: number; openCod: number };
+  orderLimits: {
+    perHour: number;
+    /** 同一會員同時未付款的線上付款訂單 */
+    openUnpaid: number;
+    openCod: number;
+    codMaxAmount: number;
+    /** 累計未取貨達此次數即暫停貨到付款 */
+    codMaxUncollected: number;
+    /** 線上付款保留庫存的分鐘數；0 表示不保留，付款後才扣庫存 */
+    stockHoldMinutes: number;
+  };
+  /** 保存天數；訂單個資目前只供盤點，不會自動處理 */
+  retention: { auditLogDays: number; orderPiiDays: number };
   warnings: string[];
 };
 
@@ -154,10 +166,10 @@ function resolveNewebpay(env: Env, isProduction: boolean): ServiceConfig {
 }
 
 /** 正整數設定；未設定用預設值，格式錯誤則拒絕啟動，避免誤把限制關掉 */
-function positiveInt(env: Env, name: string, fallback: number, errors: string[]): number {
+function positiveInt(env: Env, name: string, fallback: number, errors: string[], min = 1): number {
   const raw = read(env, name);
   if (!raw) return fallback;
-  if (!/^[1-9]\d{0,5}$/.test(raw)) errors.push(`${name} 必須是正整數`);
+  if (!/^(0|[1-9]\d{0,5})$/.test(raw) || Number(raw) < min) errors.push(`${name} 必須是 ${min} 以上的整數`);
   return Number(raw);
 }
 
@@ -237,7 +249,15 @@ export function loadConfig(env: Env = process.env): AppConfig {
 
   const orderLimits = {
     perHour: positiveInt(env, "ORDER_MAX_PER_HOUR", 20, errors),
-    openCod: positiveInt(env, "COD_MAX_OPEN_ORDERS", 3, errors),
+    openUnpaid: positiveInt(env, "UNPAID_MAX_OPEN_ORDERS", 3, errors),
+    openCod: positiveInt(env, "COD_MAX_OPEN_ORDERS", 2, errors),
+    codMaxAmount: positiveInt(env, "COD_MAX_AMOUNT", 3000, errors),
+    codMaxUncollected: positiveInt(env, "COD_MAX_UNCOLLECTED", 2, errors),
+    stockHoldMinutes: positiveInt(env, "STOCK_HOLD_MINUTES", 30, errors, 0),
+  };
+  const retention = {
+    auditLogDays: positiveInt(env, "AUDIT_LOG_RETENTION_DAYS", 180, errors, 90),
+    orderPiiDays: positiveInt(env, "ORDER_PII_RETENTION_DAYS", 180, errors, 90),
   };
 
   if (errors.length) throw new ConfigError(`環境設定錯誤，拒絕啟動：\n- ${errors.join("\n- ")}`);
@@ -255,6 +275,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
     paymentProvider,
     newebpay,
     orderLimits,
+    retention,
     warnings,
   };
 }

@@ -4,6 +4,7 @@ import {
   Get,
   Param,
   Patch,
+  Post,
   Query,
   UseGuards,
 } from "@nestjs/common";
@@ -45,6 +46,12 @@ export class AdminOrdersController {
     @CurrentUser() admin: { userId: string },
   ) {
     return this.ordersService.updateStatus(id, body.status, admin.userId);
+  }
+
+  /** 超商退回未取貨的貨到付款包裹 */
+  @Post(":id/uncollected")
+  markUncollected(@Param("id") id: string) {
+    return this.ordersService.markUncollected(id);
   }
 
   @Patch(":id/void-invoice")

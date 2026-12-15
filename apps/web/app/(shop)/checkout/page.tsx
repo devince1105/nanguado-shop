@@ -94,7 +94,7 @@ export default function CheckoutPage() {
     paymentMethod: "credit_card",
   });
   const [submitting, setSubmitting] = useState(false);
-  const [options, setOptions] = useState({ onlinePayment: true, storePickup: true });
+  const [options, setOptions] = useState<{ onlinePayment: boolean; storePickup: boolean; codMaxAmount?: number }>({ onlinePayment: true, storePickup: true });
 
   // 取得目前可用的付款 / 配送方式；失敗時維持預設，由後端下單時把關
   useEffect(() => {
@@ -194,6 +194,7 @@ export default function CheckoutPage() {
   const subtotal = cart?.subtotal ?? 0;
   const shippingFee = calcShippingFee(subtotal);
   const total = subtotal + shippingFee;
+  const codOverLimit = options.codMaxAmount !== undefined && total > options.codMaxAmount;
 
   // 還原登入狀態；完成後才判斷是否需要導去登入，避免重新整理時誤踢已登入者
   useEffect(() => {
@@ -514,13 +515,14 @@ export default function CheckoutPage() {
                   type="radio"
                   name="paymentMethod"
                   checked={fields.paymentMethod === "cvs_cod"}
+                  disabled={codOverLimit}
                   onChange={() => setFields((prev) => ({ ...prev, paymentMethod: "cvs_cod" }))}
                   className="accent-pumpkin-600 h-4 w-4"
                 />
                 <div>
                   <p className="text-sm font-bold text-neutral-900">超商貨到付款</p>
                   <p className="text-xs text-neutral-500">
-                    包裹送達超商門市時，於櫃檯取貨付款
+                    {codOverLimit ? `每筆上限 ${formatPrice(options.codMaxAmount!)}，請改用線上付款` : "包裹送達超商門市時，於櫃檯取貨付款"}
                   </p>
                 </div>
               </label>
