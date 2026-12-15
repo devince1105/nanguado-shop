@@ -14,6 +14,7 @@ import {
 import { FileInterceptor } from "@nestjs/platform-express";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { AdminGuard } from "../auth/admin.guard";
+import { UpdateMediaDto } from "./dto/media.dto";
 import { MediaService, type UploadedImage } from "./media.service";
 
 @ApiTags("Admin - Media")
@@ -48,7 +49,7 @@ export class MediaController {
 
   @Post()
   @UseInterceptors(
-    FileInterceptor("file", { limits: { fileSize: 10 * 1024 * 1024 } }),
+    FileInterceptor("file", { limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 5, parts: 6, fieldSize: 1024 } }),
   )
   upload(
     @UploadedFile() file: UploadedImage,
@@ -60,8 +61,7 @@ export class MediaController {
   @Patch(":id")
   update(
     @Param("id") id: string,
-    @Body()
-    dto: { alt?: string; caption?: string; folder?: string | null; tags?: string[] },
+    @Body() dto: UpdateMediaDto,
   ) {
     return this.mediaService.update(id, dto);
   }

@@ -10,8 +10,9 @@ import {
   cartItems,
   orderItems,
   type NewProduct,
-  type ProductVariant,
 } from "@repo/db";
+import { likePattern, paging } from "../common/validation";
+import type { CreateProductDto, UpdateProductDto } from "./dto/product.dto";
 import { and, asc, count, desc, eq, ilike, type SQL } from "drizzle-orm";
 
 export type ListProductsQuery = {
@@ -23,26 +24,12 @@ export type ListProductsQuery = {
   limit?: number;
 };
 
-export type CreateProductDto = {
-  name: string;
-  slug: string;
-  description?: string;
-  price: number;
-  compareAtPrice?: number | null;
-  categoryId?: string | null;
-  images?: string[];
-  variants?: ProductVariant[];
-  variantStock?: Record<string, number>;
-  stock?: number;
-  isActive?: boolean;
-};
 
 @Injectable()
 export class ProductsService {
   async list(query: ListProductsQuery) {
     const db = getDb();
-    const page = Math.max(1, query.page ?? 1);
-    const limit = Math.min(48, Math.max(1, query.limit ?? 12));
+    const { page, limit } = paging(query.page, query.limit, 12, 48);
 
     const conditions: SQL[] = [eq(products.isActive, true)];
 
@@ -56,9 +43,8 @@ export class ProductsService {
       conditions.push(eq(products.categoryId, category.id));
     }
 
-    if (query.search?.trim()) {
-      conditions.push(ilike(products.name, `%${query.search.trim()}%`));
-    }
+    const keyword = likePattern(query.search);
+    if (keyword) conditions.push(ilike(products.name, keyword));
 
     const where = and(...conditions);
 
@@ -94,7 +80,7 @@ export class ProductsService {
   async getBySlug(slug: string) {
     const db = getDb();
     const product = await db.query.products.findFirst({
-      where: eq(products.slug, slug),
+      where: and(eq(products.slug, slug), eq(products.isActive, true)),
       with: { category: true },
     });
     if (!product) {
@@ -104,9 +90,6 @@ export class ProductsService {
   }
 
   async create(dto: CreateProductDto) {
-    if (!dto?.name || !dto?.slug || dto?.price == null) {
-      throw new BadRequestException("name、slug、price 為必填欄位");
-    }
     const db = getDb();
     const values: NewProduct = {
       name: dto.name,
@@ -121,7 +104,8 @@ export class ProductsService {
       stock: dto.stock ?? 0,
       isActive: dto.isActive ?? true,
     };
-    const [created] = await db.insert(products).values(values).returning();
+    const [created] = await db.insert(products).values(values).onConflictDoNothing({ target: products.slug }).returning();
+    if (!created) throw new BadRequestException(`Slug 已被使用：${dto.slug}`);
     return created;
   }
 
@@ -135,13 +119,11 @@ export class ProductsService {
     limit?: number;
   }) {
     const db = getDb();
-    const page = Math.max(1, query.page ?? 1);
-    const limit = Math.min(100, Math.max(1, query.limit ?? 20));
+    const { page, limit } = paging(query.page, query.limit, 20, 100);
 
     const conditions: SQL[] = [];
-    if (query.search?.trim()) {
-      conditions.push(ilike(products.name, `%${query.search.trim()}%`));
-    }
+    const keyword = likePattern(query.search);
+    if (keyword) conditions.push(ilike(products.name, keyword));
     if (query.categoryId) {
       conditions.push(eq(products.categoryId, query.categoryId));
     }
@@ -170,7 +152,7 @@ export class ProductsService {
   }
 
   /** 部分更新（含上下架 isActive、庫存調整） */
-  async update(id: string, dto: Partial<CreateProductDto>) {
+  async update(id: string, dto: UpdateProductDto) {
     const db = getDb();
     const existing = await db.query.products.findFirst({
       where: eq(products.id, id),

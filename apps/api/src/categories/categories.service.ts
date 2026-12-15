@@ -6,16 +6,7 @@ import {
 import { getDb, categories, products } from "@repo/db";
 import { asc, count, eq } from "drizzle-orm";
 
-export type CategoryDto = {
-  name: string;
-  slug: string;
-  description?: string | null;
-  imageUrl?: string | null;
-  icon?: string | null;
-  bgColor?: string | null;
-  isActive?: boolean;
-  sortOrder?: number;
-};
+import type { CategoryDto, UpdateCategoryDto } from "./dto/category.dto";
 
 @Injectable()
 export class CategoriesService {
@@ -52,9 +43,6 @@ export class CategoriesService {
   // ---------- 後台管理 ----------
 
   async create(dto: CategoryDto) {
-    if (!dto?.name || !dto?.slug) {
-      throw new BadRequestException("name、slug 為必填欄位");
-    }
     const db = getDb();
     const dup = await db.query.categories.findFirst({
       where: eq(categories.slug, dto.slug),
@@ -78,7 +66,7 @@ export class CategoriesService {
     return created;
   }
 
-  async update(id: string, dto: Partial<CategoryDto>) {
+  async update(id: string, dto: UpdateCategoryDto) {
     const db = getDb();
     const existing = await db.query.categories.findFirst({
       where: eq(categories.id, id),

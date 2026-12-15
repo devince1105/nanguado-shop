@@ -8,7 +8,8 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
-import { OrdersService, type CreateOrderDto } from "./orders.service";
+import { CreateOrderDto } from "./dto/create-order.dto";
+import { OrdersService } from "./orders.service";
 import { AuthGuard } from "../auth/auth.guard";
 import { CurrentUser } from "../auth/current-user.decorator";
 

@@ -10,7 +10,8 @@ import {
   Req,
 } from "@nestjs/common";
 import { ApiTags } from "@nestjs/swagger";
-import { CartService, type AddCartItemDto } from "./cart.service";
+import { CartService } from "./cart.service";
+import { AddCartItemDto, UpdateCartItemDto } from "./dto/cart.dto";
 import { SessionService } from "../auth/session.service";
 
 @ApiTags("Cart")
@@ -29,7 +30,7 @@ export class CartController {
   @Get()
   async getCart(@Query("sessionId") sessionId: string, @Req() req: any) {
     const userId = await this.userId(req);
-    return this.cartService.getCart(sessionId, userId);
+    return this.cartService.getCart(/^[\w-]{8,64}$/.test(sessionId ?? "") ? sessionId : "", userId);
   }
 
   @Post("items")
@@ -39,12 +40,12 @@ export class CartController {
   }
 
   @Patch("items/:id")
-  updateItem(@Param("id") id: string, @Body() body: { quantity: number }) {
-    return this.cartService.updateItem(id, body?.quantity);
+  async updateItem(@Param("id") id: string, @Body() body: UpdateCartItemDto, @Req() req: any) {
+    return this.cartService.updateItem(id, body.quantity, { userId: await this.userId(req), sessionId: body.sessionId });
   }
 
   @Delete("items/:id")
-  removeItem(@Param("id") id: string) {
-    return this.cartService.removeItem(id);
+  async removeItem(@Param("id") id: string, @Query("sessionId") sessionId: string | undefined, @Req() req: any) {
+    return this.cartService.removeItem(id, { userId: await this.userId(req), sessionId });
   }
 }

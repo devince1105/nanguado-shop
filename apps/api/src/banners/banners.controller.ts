@@ -10,7 +10,8 @@ import {
 } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { AdminGuard } from "../auth/admin.guard";
-import { BannersService, type BannerDto } from "./banners.service";
+import { BannersService } from "./banners.service";
+import { BannerDto } from "./dto/banner.dto";
 
 @ApiTags("Banners")
 @Controller("banners")

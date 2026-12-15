@@ -76,13 +76,13 @@ export const useCartStore = create<CartState>((set) => ({
   updateItem: async (itemId, quantity) => {
     const cart = await cartFetch(`/cart/items/${itemId}`, {
       method: "PATCH",
-      body: JSON.stringify({ quantity }),
+      body: JSON.stringify({ quantity, sessionId: getSessionId() }),
     });
     set({ cart });
   },
 
   removeItem: async (itemId) => {
-    const cart = await cartFetch(`/cart/items/${itemId}`, {
+    const cart = await cartFetch(`/cart/items/${itemId}?sessionId=${encodeURIComponent(getSessionId())}`, {
       method: "DELETE",
     });
     set({ cart });

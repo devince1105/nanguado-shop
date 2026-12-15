@@ -12,8 +12,13 @@ import {
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { AdminGuard } from "../auth/admin.guard";
 import { CurrentUser } from "../auth/current-user.decorator";
-import { IsBoolean } from "class-validator";
+import { IsBoolean, IsIn } from "class-validator";
 import { AdminUsersService } from "./admin-users.service";
+
+class SetRoleDto {
+  @IsIn(["customer", "admin"])
+  role!: string;
+}
 
 class SetDisabledDto {
   @IsBoolean()
@@ -48,10 +53,10 @@ export class AdminUsersController {
   @Patch(":id/role")
   updateRole(
     @Param("id") id: string,
-    @Body() body: { role: string },
+    @Body() body: SetRoleDto,
     @CurrentUser() operator: { userId: string },
   ) {
-    return this.adminUsersService.updateRole(id, body?.role, operator.userId);
+    return this.adminUsersService.updateRole(id, body.role, operator.userId);
   }
 
   @Patch(":id/status")

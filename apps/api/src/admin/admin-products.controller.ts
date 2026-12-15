@@ -11,10 +11,8 @@ import {
 } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { AdminGuard } from "../auth/admin.guard";
-import {
-  ProductsService,
-  type CreateProductDto,
-} from "../products/products.service";
+import { CreateProductDto, UpdateProductDto } from "../products/dto/product.dto";
+import { ProductsService } from "../products/products.service";
 
 @ApiTags("Admin - Products")
 @ApiBearerAuth()
@@ -44,7 +42,7 @@ export class AdminProductsController {
   }
 
   @Patch(":id")
-  update(@Param("id") id: string, @Body() dto: Partial<CreateProductDto>) {
+  update(@Param("id") id: string, @Body() dto: UpdateProductDto) {
     return this.productsService.update(id, dto);
   }
 
