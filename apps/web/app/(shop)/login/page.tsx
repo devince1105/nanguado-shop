@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import React, { useState, useEffect, Suspense } from "react";
 import { useAuthStore } from "@/lib/store/auth";
+import { safeRedirect } from "@/lib/safe-redirect";
 import { useToastStore } from "@/lib/store/toast";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { Eye, EyeOff } from "lucide-react";
@@ -20,7 +21,7 @@ function LoginForm() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
-  const redirectUrl = searchParams.get("redirect") || "/";
+  const redirectUrl = safeRedirect(searchParams.get("redirect"));
 
   // 若已登入，直接導向目的地
   useEffect(() => {
