@@ -15,6 +15,7 @@
 | SEC-6 | log 統一遮罩與請求編號；沙箱不送真實個資；隱私權政策與實際處理一致（[盤點](data-processing.md)） | 無 |
 | SEC-7 | 更新有弱點的套件、套件發布滿 7 天才安裝、CI 阻擋弱點、容器非 root（[說明](supply-chain.md)） | 無 |
 | SEC-8 | 管理員兩步驟驗證、敏感操作重新驗證、操作紀錄、復原流程（[說明](admin-security.md)） | `0003` |
+| SEC-9 | 端對端測試、[上線驗收表](launch-gate.md)；缺少寄件人資料時停用超商取貨 | 無 |
 
 ## 資料庫遷移流程
 `drizzle-kit push` 已停用，改用 `packages/db/migrations/*.sql`：

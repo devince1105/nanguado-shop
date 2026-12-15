@@ -35,6 +35,8 @@ export type AppConfig = {
   webOrigins: string[];
   clientIpHeader: string | null;
   ecpay: Record<ServiceKind, ServiceConfig>;
+  /** 超商物流寄件人；沙箱固定使用假資料 */
+  logisticsSender: { name: string; phone: string };
   /** 新訂單使用的金流；既有交易一律沿用原供應商 */
   paymentProvider: PaymentProviderCode;
   newebpay: ServiceConfig;
@@ -202,6 +204,14 @@ export function loadConfig(env: Env = process.env): AppConfig {
     logistics: resolveEcpay(env, "logistics", isProduction),
     invoice: resolveEcpay(env, "invoice", isProduction),
   };
+  let logisticsSender = { name: "測試寄件人", phone: "0900000000" };
+  if (ecpay.logistics.enabled && ecpay.logistics.mode === "production") {
+    logisticsSender = { name: read(env, "LOGISTICS_SENDER_NAME") ?? "", phone: read(env, "LOGISTICS_SENDER_PHONE") ?? "" };
+    // 無法建立物流單就不可接單，否則客人付款後才發現不能出貨
+    if (!logisticsSender.name || !/^09\d{8}$/.test(logisticsSender.phone)) {
+      ecpay.logistics = { enabled: false, reason: "缺少 LOGISTICS_SENDER_NAME 或 LOGISTICS_SENDER_PHONE（09 開頭 10 碼）" };
+    }
+  }
   for (const [kind, service] of Object.entries(ecpay)) {
     if (!service.enabled) warnings.push(`綠界 ${kind} 已停用：${service.reason}`);
   }
@@ -227,6 +237,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
     webOrigins,
     clientIpHeader: read(env, "CLIENT_IP_HEADER")?.toLowerCase() ?? null,
     ecpay,
+    logisticsSender,
     paymentProvider,
     newebpay,
     orderLimits,

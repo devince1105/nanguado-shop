@@ -13,7 +13,8 @@
     "db:seed": "pnpm --filter @repo/db seed",
     "test": "turbo run test",
     "db:migrate": "pnpm --filter @repo/db migrate",
-    "eslint": "eslint ."
+    "eslint": "eslint .",
+    "e2e": "pnpm --filter @repo/e2e e2e"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

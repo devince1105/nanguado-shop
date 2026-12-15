@@ -50,12 +50,7 @@ export class EcpayLogisticsService {
     const customer = customerFor(mode, order);
     const action = `${baseUrl}/Express/Create`;
     const apiBase = this.config.apiBaseUrl;
-    // 寄件人資料屬個資，由環境變數提供，不寫在公開程式碼
-    const senderName = process.env.LOGISTICS_SENDER_NAME?.trim();
-    const senderPhone = process.env.LOGISTICS_SENDER_PHONE?.trim();
-    if (!senderName || !senderPhone) {
-      throw new ServiceUnavailableException("超商取貨目前暫停服務");
-    }
+    const sender = this.config.logisticsSender;
 
     const params: Record<string, string> = {
       MerchantID: merchantId,
@@ -76,8 +71,8 @@ export class EcpayLogisticsService {
           .slice(0, 50) || "商品",
       CollectionAmount: isCollection === "Y" ? String(order.totalAmount) : "0",
       IsCollection: isCollection,
-      SenderName: senderName,
-      SenderCellPhone: senderPhone,
+      SenderName: sender.name,
+      SenderCellPhone: sender.phone,
       ReceiverName: customer.recipientName.trim().slice(0, 10),
       ReceiverCellPhone: customer.recipientPhone.trim(),
       ReceiverEmail: customer.recipientEmail.trim(),

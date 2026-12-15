@@ -48,6 +48,14 @@ describe("正式環境設定", () => {
     expect(ecpay.payment).toMatchObject({ enabled: true, baseUrl: "https://payment.ecpay.com.tw" });
     expect(ecpay.logistics.enabled).toBe(false);
   });
+  it("缺少寄件人資料時停用超商取貨，避免收款後無法出貨", () => {
+    const logistics = { ECPAY_LOGISTICS_MERCHANT_ID: "3999999", ECPAY_LOGISTICS_HASH_KEY: "k".repeat(16), ECPAY_LOGISTICS_HASH_IV: "v".repeat(16) };
+    const sender = { LOGISTICS_SENDER_NAME: "寄件人", LOGISTICS_SENDER_PHONE: "0911111111" };
+    expect(loadConfig({ ...prod, ...logistics }).ecpay.logistics).toMatchObject({ enabled: false, reason: expect.stringContaining("LOGISTICS_SENDER") });
+    expect(loadConfig({ ...prod, ...logistics, ...sender, LOGISTICS_SENDER_PHONE: "02-12345678" }).ecpay.logistics.enabled).toBe(false);
+    expect(loadConfig({ ...prod, ...logistics, ...sender })).toMatchObject({ ecpay: { logistics: { enabled: true } }, logisticsSender: { phone: "0911111111" } });
+    expect(loadConfig({ ...prod, ...sender, APP_ENV: "staging" }).logisticsSender.phone).toBe("0900000000");
+  });
 });
 
 it("非正式環境不可連到正式金流；staging 可用 sandbox", () => {
