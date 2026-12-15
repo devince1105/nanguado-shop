@@ -9,6 +9,7 @@
 | [03-cost.md](03-cost.md) | 搬遷前後成本、Containers 評估 |
 | [04-cf2-results.md](04-cf2-results.md) | CF-2 驗證結果 |
 | [05-cutover-checklist.md](05-cutover-checklist.md) | 切換檢查表 |
+| [07-integration-results.md](07-integration-results.md) | 與安全強化整合後的驗證結果 |
 | [06-rollback-runbook.md](06-rollback-runbook.md) | 回復手冊 |
 
 ## 結論
@@ -16,7 +17,7 @@
 - 技術上沒有重大阻礙。`apps/web` 不改任何頁面程式就能在 Workers runtime 執行，Vercel 用的 `next build` 照常通過。
 - 需要 Workers Paid（每月 US$5 起）。實測每次 SSR 用掉約 10–28 ms CPU，超過免費方案的 10 ms。
 - 現在的 Vercel Hobby 方案依條款不得商用。合規的比較對象是 Vercel Pro（每月 US$20），搬遷約省 US$15。
-- **切換前必須先處理** API 的 IP 限流。Workers 的 SSR 流量對 API 來說是同一個 IP，超過限流時商品頁會變成「商品不存在」（已在本機重現）。
+- API 的 IP 限流問題已解決：前台以 `SSR_API_KEY` 取得較高讀取額度，API 故障時顯示錯誤頁，不再誤報「商品不存在」。
 
 ## 本機執行
 

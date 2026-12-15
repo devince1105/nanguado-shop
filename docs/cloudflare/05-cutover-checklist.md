@@ -4,13 +4,15 @@
 
 ## 1. 切換前必要
 
-- [ ] `sec/*` 分支已合併，PoC 以合併後的程式重跑 CF-2
-- [ ] API 能辨識 SSR 流量並給予較高限額，前台不再把 429 / 5xx 當成 404
-- [ ] 修好超商選店的 `Cross-Origin-Opener-Policy`
+- [x] 以包含 SEC 修改的整合版本重跑驗證（[結果](07-integration-results.md)）
+- [ ] 整合版本已先在 Vercel 正式上線並穩定（[發布流程](../release/README.md)）
+- [x] API 能辨識 SSR 流量並給予較高限額，前台不再把 429 / 5xx 當成 404
+- [x] 修好超商選店的 `Cross-Origin-Opener-Policy`
 - [ ] 站主啟用 Workers Paid，並設定用量通知
-- [ ] 為 `wrangler.jsonc` 新增 production 環境（不套用測試站帳密與 noindex），設定 `limits.cpu_ms`
-- [ ] 靜態檔需要的安全標頭寫進 `public/_headers`
+- [x] 為 `wrangler.jsonc` 新增 production 環境（不套用測試站帳密與 noindex），設定 `limits.cpu_ms`
+- [x] 靜態檔需要的安全標頭寫進 `public/_headers`
 - [ ] 決定部署方式（Workers Builds 或 GitHub Actions），並停用「合併即上線」或加上分支保護
+- [ ] `npx wrangler secret put SSR_API_KEY --env production`，值與 Render 相同
 - [ ] build 環境設定 `NEXT_PUBLIC_API_URL`、`NEXT_PUBLIC_GOOGLE_CLIENT_ID`
 
 ## 2. 測試網域驗證

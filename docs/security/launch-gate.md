@@ -10,7 +10,7 @@ PASS 指程式在測試環境通過，不代表已部署到正式站。
 |---|---|---|
 | 型別檢查、ESLint、正式版建置 | PASS | CI `verify` |
 | 單元與整合測試 | PASS | 218 項（API 200、前台 18），使用真實 PostgreSQL |
-| 端對端測試 | PASS | 24 項，真實 Chrome：大量瀏覽、購物、選門市、付款通知、貨到付款、後台兩步驟驗證 |
+| 端對端測試 | PASS | 27 項，真實 Chrome，在 Node 與 Cloudflare Workers 各執行一次：大量瀏覽、購物、選門市、付款通知、貨到付款、後台兩步驟驗證 |
 | 登入、Session 撤銷、帳號復原 | PASS | `auth.test.ts` |
 | 權限：會員看不到他人資料、後台路由全數受保護 | PASS | `validation.test.ts` 自動比對所有後台路由 |
 | 付款通知：偽造簽章、竄改金額、重送 | PASS | `payments.test.ts`、`checkout.spec.ts` |
@@ -43,7 +43,8 @@ PASS 指程式在測試環境通過，不代表已部署到正式站。
 | 檢查是否有不認得的管理員 | BLOCKED | 查詢語法在非公開的稽核報告 |
 | 更換其他金鑰 | BLOCKED | [更換清單](credential-rotation-checklist.md) |
 | Render 環境變數 | BLOCKED | [環境清單](environment-inventory.md)；缺少必要設定時 API 會拒絕啟動 |
-| 備份並套用 migration 0000–0004 | BLOCKED | [流程](README.md) |
+| 關閉「合併即上線」 | BLOCKED | 目前合併 `main` 會立刻部署正式站，見[發布流程](../release/README.md) |
+| 備份、還原演練並套用 migration 0000–0004 | BLOCKED | [流程](../release/database-runbook.md)；本機已演練，正式資料尚未 |
 | 寄信功能 | BLOCKED | 管理員設定兩步驟驗證時需要收信 |
 | 確認 API 看到的是真實 IP | BLOCKED | 部署後查看後台環境資訊，必要時設定 `CLIENT_IP_HEADER`；須先設定 [`SSR_API_KEY`](environment-inventory.md) |
 | Google 登入 | BLOCKED | 需在預覽站以真實帳號測試 |
@@ -56,7 +57,7 @@ PASS 指程式在測試環境通過，不代表已部署到正式站。
 1. 更換管理員密碼，備份資料庫
 2. 設定 Render 環境變數，並在 Vercel 設定相同的 `SSR_API_KEY`
 3. 套用 migration（只新增，舊版程式仍可運作）
-4. 依序合併 PR，前後端一起部署（**所有人會被登出**）
+4. 合併與部署，依[發布流程](../release/README.md)執行（**所有人會被登出**）
 5. 管理員登入並設定兩步驟驗證，保存復原碼
 6. 檢查：後台環境資訊、選門市、Google 登入、寄信
 7. 以小額真實交易驗收付款、物流與退款，再將上表更新為 PASS

@@ -1,5 +1,7 @@
 # CF-0 現況盤點（2026-12-15，唯讀）
 
+> 記錄安全強化前的 `main`。文中的既有問題與「Worker 不需要任何密鑰」已改變，最新結果見 [07-integration-results.md](07-integration-results.md)。
+
 ## Git
 
 - `main` 與 `origin/main` 同為 `b80eadf`。沒有分支保護，合併到 `main` 會自動部署 Vercel 正式站。
