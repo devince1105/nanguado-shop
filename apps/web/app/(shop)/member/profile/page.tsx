@@ -93,8 +93,8 @@ export default function MemberProfilePage() {
       return;
     }
 
-    if (newPassword.length < 6) {
-      showToast("新密碼長度至少需要 6 個字元", "error");
+    if (newPassword.length < 10) {
+      showToast("新密碼長度至少需要 10 個字元", "error");
       return;
     }
 
@@ -244,7 +244,7 @@ export default function MemberProfilePage() {
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   className={`${inputClass} pr-10`}
-                  placeholder="新密碼（至少 6 個字元）"
+                  placeholder="新密碼（至少 10 個字元）"
                   required
                 />
                 <button

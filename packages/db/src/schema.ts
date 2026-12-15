@@ -6,6 +6,7 @@ import {
   boolean,
   timestamp,
   jsonb,
+  unique,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 import { randomUUID } from "crypto";
@@ -74,6 +75,8 @@ export const users = pgTable("users", {
   phone: varchar("phone", { length: 30 }),
   address: text("address"),
   isEmailVerified: boolean("is_email_verified").notNull().default(false),
+  /** 停用時間；非 null 即不可登入，既有 Session 一併失效 */
+  disabledAt: timestamp("disabled_at", { withTimezone: true }),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
@@ -331,7 +334,45 @@ export const settings = pgTable("settings", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
-// ---------- 驗證碼 ----------
+// ---------- 登入 Session（可撤銷）----------
+export const sessions = pgTable("sessions", {
+  id: varchar("id", { length: 36 })
+    .primaryKey()
+    .$defaultFn(() => randomUUID()),
+  userId: varchar("user_id", { length: 36 })
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  revokedReason: varchar("revoked_reason", { length: 40 }),
+  userAgent: varchar("user_agent", { length: 255 }),
+});
+
+// ---------- 一次性驗證碼（只存 HMAC，不存明文）----------
+export const authCodes = pgTable(
+  "auth_codes",
+  {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    email: varchar("email", { length: 255 }).notNull(),
+    purpose: varchar("purpose", { length: 20 }).$type<"register" | "reset">().notNull(),
+    codeHash: varchar("code_hash", { length: 64 }).notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("auth_codes_email_purpose_key").on(t.email, t.purpose)],
+);
+
+// ---------- 頻率限制（key 為 HMAC，不含個資）----------
+export const rateLimits = pgTable("rate_limits", {
+  key: varchar("key", { length: 64 }).primaryKey(),
+  count: integer("count").notNull(),
+  resetAt: timestamp("reset_at", { withTimezone: true }).notNull(),
+});
+
+// ---------- 驗證碼（舊版，已停用，僅供回滾）----------
 export const verificationCodes = pgTable("verification_codes", {
   id: varchar("id", { length: 36 })
     .primaryKey()

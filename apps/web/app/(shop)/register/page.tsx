@@ -72,7 +72,7 @@ function RegisterForm() {
       }
       setOtpSent(true);
       setCountdown(60);
-      showToast("驗證碼已寄出，請查收信箱！", "success");
+      showToast(body?.message ?? "驗證碼已寄出，請查收信箱！", "success");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "發送失敗", "error");
     } finally {
@@ -94,8 +94,8 @@ function RegisterForm() {
       return;
     }
 
-    if (password.length < 6) {
-      showToast("密碼字數必須大於 6 位", "error");
+    if (password.length < 10) {
+      showToast("密碼至少需要 10 個字元", "error");
       return;
     }
 
@@ -205,7 +205,7 @@ function RegisterForm() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className={`${inputClass} pr-10`}
-                placeholder="請輸入至少 6 位密碼"
+                placeholder="請輸入至少 10 個字元的密碼"
               />
               <button
                 type="button"

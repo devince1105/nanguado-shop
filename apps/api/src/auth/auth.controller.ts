@@ -8,7 +8,9 @@ import {
 } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
-import { AuthService } from "./auth.service";
+import { AuthService, type RequestMeta } from "./auth.service";
+import { Meta } from "./request-meta.decorator";
+import type { AuthUser } from "./session.service";
 import { AuthGuard } from "./auth.guard";
 import { CurrentUser } from "./current-user.decorator";
 import { RegisterDto } from "./dto/register.dto";
@@ -29,20 +31,20 @@ export class AuthController {
 
   @Post("register")
   @Throttle({ default: { limit: 5, ttl: 60000 } })
-  register(@Body() body: RegisterDto) {
-    return this.authService.register(body);
+  register(@Body() body: RegisterDto, @Meta() meta: RequestMeta) {
+    return this.authService.register(body, meta);
   }
 
   @Post("login")
   @Throttle({ default: { limit: 5, ttl: 60000 } })
-  login(@Body() body: LoginDto) {
-    return this.authService.login(body);
+  login(@Body() body: LoginDto, @Meta() meta: RequestMeta) {
+    return this.authService.login(body, meta);
   }
 
   @Post("google")
   @Throttle({ default: { limit: 5, ttl: 60000 } })
-  googleLogin(@Body() body: GoogleLoginDto) {
-    return this.authService.googleLogin(body);
+  googleLogin(@Body() body: GoogleLoginDto, @Meta() meta: RequestMeta) {
+    return this.authService.googleLogin(body, meta);
   }
 
   @Post("forgot-password")
@@ -59,6 +61,20 @@ export class AuthController {
     return this.authService.resetPassword(body);
   }
 
+  @Post("logout")
+  @UseGuards(AuthGuard)
+  @ApiBearerAuth()
+  logout(@CurrentUser() user: AuthUser) {
+    return this.authService.logout(user);
+  }
+
+  @Post("logout-all")
+  @UseGuards(AuthGuard)
+  @ApiBearerAuth()
+  logoutAll(@CurrentUser() user: AuthUser) {
+    return this.authService.logoutAll(user);
+  }
+
   @Get("me")
   @UseGuards(AuthGuard)
   @ApiBearerAuth()
@@ -71,10 +87,10 @@ export class AuthController {
   @ApiBearerAuth()
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   changePassword(
-    @CurrentUser() user: { userId: string },
+    @CurrentUser() user: AuthUser,
     @Body() body: ChangePasswordDto,
   ) {
-    return this.authService.changePassword(user.userId, body);
+    return this.authService.changePassword(user, body);
   }
 
   @Post("send-verification")

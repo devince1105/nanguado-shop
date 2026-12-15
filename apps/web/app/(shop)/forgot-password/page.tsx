@@ -102,10 +102,10 @@ export default function ForgotPasswordPage() {
             <input
               type="password"
               required
-              minLength={6}
+              minLength={10}
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="新密碼（至少 6 碼）"
+              placeholder="新密碼（至少 10 個字元）"
               className={inputCls}
             />
             <button type="submit" disabled={loading} className={btnCls}>

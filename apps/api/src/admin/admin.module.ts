@@ -7,7 +7,6 @@ import { AdminCategoriesController } from "./admin-categories.controller";
 import { AdminOrdersController } from "./admin-orders.controller";
 import { AdminUsersController } from "./admin-users.controller";
 import { AdminUsersService } from "./admin-users.service";
-import { AdminGuard } from "../auth/admin.guard";
 import { AdminStatsController } from "./admin-stats.controller";
 import { AdminEnvironmentController } from "./admin-environment.controller";
 
@@ -21,7 +20,7 @@ import { AdminEnvironmentController } from "./admin-environment.controller";
     AdminStatsController,
     AdminEnvironmentController,
   ],
-  providers: [AdminGuard, AdminUsersService],
+  providers: [AdminUsersService],
 })
 export class AdminModule {}
 

@@ -8,3 +8,5 @@ process.env.WEB_BASE_URL = "http://localhost:3000";
 for (const key of Object.keys(process.env)) {
   if (/^(ECPAY|NEWEBPAY|PAYUNI|SMTP|RESEND|R2)_/.test(key) || key === "INVOICE_ENABLED") delete process.env[key];
 }
+// 測試以此標頭模擬不同客戶端 IP
+process.env.CLIENT_IP_HEADER = "x-test-ip";

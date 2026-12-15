@@ -16,3 +16,7 @@ API 啟動時會驗證設定；訊息只含變數名稱，不含值。
 `ECPAY_ACTION_URL`、`ECPAY_LOGISTICS_ACTION_URL` 已不使用：端點由模式決定，避免正式與測試混用。
 
 網站仍在試營運、需要測試金流時，把 Render 的 `APP_ENV` 設為 `staging`；`production` 一律不接受測試商店。
+
+## 客戶端 IP
+頻率限制需要真實 IP。預設採用最外層代理提供的位址。部署後以管理員開啟 `GET /api/v1/admin/environment`，確認 `clientIp` 是自己的公開 IP；
+若顯示代理的 IP，設定 `CLIENT_IP_HEADER`（例如 `cf-connecting-ip`）。只能使用會被代理覆寫、外部無法自行指定的標頭。
