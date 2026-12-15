@@ -14,3 +14,6 @@ process.env.CLIENT_IP_HEADER = "x-test-ip";
 // 一般測試不受下單次數限制；限制本身由 inventory.test.ts 驗證
 process.env.ORDER_MAX_PER_HOUR = "1000";
 process.env.COD_MAX_OPEN_ORDERS = "1000";
+// 既有測試涵蓋「付款後才扣庫存」的流程；保留庫存與貨到付款規則由 business-rules.test.ts 驗證
+process.env.STOCK_HOLD_MINUTES = "0";
+process.env.COD_MAX_AMOUNT = "900000";

@@ -18,7 +18,7 @@ afterAll(() => t.close());
 const shipped = { logisticsId: "1", logisticsNo: "2", logisticsValidationNo: "3" };
 beforeEach(() => void vi.spyOn(t.app.get(EcpayLogisticsService), "createLogisticsOrder").mockResolvedValue(shipped));
 afterEach(() => {
-  config.orderLimits = { perHour: 1000, openCod: 1000 };
+  Object.assign(config.orderLimits, { perHour: 1000, openCod: 1000 });
   vi.restoreAllMocks();
 });
 

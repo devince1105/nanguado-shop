@@ -5,6 +5,7 @@ import {
   deleteAdminUser,
   getAdminUserOrders,
   getAdminUsers,
+  resetUserCod,
   resetUserMfa,
   updateUserRole,
 } from "@/lib/admin-api";
@@ -84,6 +85,18 @@ export default function AdminUsersPage() {
       showToast("已重設兩步驟驗證");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "重設失敗", "error");
+    }
+  }
+
+  async function handleResetCod(user: AdminUser) {
+    if (!token) return;
+    if (!window.confirm(`確定要清除「${user.name ?? user.email}」的未取貨紀錄，並恢復貨到付款嗎？`)) return;
+    try {
+      await resetUserCod(token, user.id);
+      setItems((prev) => prev.map((u) => (u.id === user.id ? { ...u, uncollected: 0 } : u)));
+      showToast("已解除貨到付款限制");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "操作失敗", "error");
     }
   }
 
@@ -216,6 +229,7 @@ export default function AdminUsersPage() {
                     </td>
                     <td className="px-4 py-3 text-right text-neutral-600">
                       {user.orderCount}
+                      {user.uncollected > 0 && <p className="text-xs text-red-600">未取貨 {user.uncollected} 次</p>}
                     </td>
                     <td className="px-4 py-3 text-right font-medium text-neutral-900">
                       {formatPrice(user.totalSpent)}
@@ -234,6 +248,17 @@ export default function AdminUsersPage() {
                     <td className="px-4 py-3 text-right">
                       {me?.id !== user.id && (
                         <div className="flex items-center justify-end gap-1">
+                          {user.uncollected > 0 && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleResetCod(user);
+                              }}
+                              className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-neutral-600 hover:bg-neutral-100"
+                            >
+                              恢復貨到付款
+                            </button>
+                          )}
                           {user.role === "admin" && (
                             <button
                               onClick={(e) => {

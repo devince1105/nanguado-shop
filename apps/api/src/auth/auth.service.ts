@@ -175,7 +175,7 @@ export class AuthService {
 
     const passwordHash = await bcrypt.hash(dto.newPassword, BCRYPT_COST);
     await getDb().transaction(async (tx) => {
-      await tx.update(users).set({ passwordHash }).where(eq(users.id, user.id));
+      await tx.update(users).set({ passwordHash, isEmailVerified: true }).where(eq(users.id, user.id));
       await this.sessions.revokeAll(user.id, "password_reset", undefined, tx);
     });
     this.auditAdmin(user, "auth.password_reset", "success");
@@ -232,6 +232,7 @@ export class AuthService {
       .onConflictDoNothing({ target: users.email });
     const user = await db.query.users.findFirst({ where: eq(users.email, email) });
     if (!user || user.disabledAt) throw new UnauthorizedException("Google 驗證失敗");
+    if (!user.isEmailVerified) await db.update(users).set({ isEmailVerified: true }).where(eq(users.id, user.id));
     return this.startSession(user, dto.sessionId, meta);
   }
 

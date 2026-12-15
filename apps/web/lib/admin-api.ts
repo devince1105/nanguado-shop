@@ -169,6 +169,10 @@ export function updateOrderStatus(token: string, id: string, status: string) {
   });
 }
 
+export function markOrderUncollected(token: string, id: string) {
+  return adminFetch<Order>(`/orders/${id}/uncollected`, token, { method: "POST" });
+}
+
 // ---------- 會員 ----------
 
 export type AdminUserQuery = {
@@ -390,6 +394,10 @@ export function getAuditLogs(token: string, page: number) {
 
 export function resetUserMfa(token: string, userId: string) {
   return adminFetch<{ success: boolean }>(`/users/${userId}/reset-mfa`, token, { method: "POST" });
+}
+
+export function resetUserCod(token: string, userId: string) {
+  return adminFetch<{ id: string }>(`/users/${userId}/cod-reset`, token, { method: "POST" });
 }
 
 // ---------- 付款、退款與後續作業 ----------

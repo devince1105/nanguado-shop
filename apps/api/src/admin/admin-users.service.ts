@@ -45,6 +45,8 @@ export class AdminUsersService {
           role: users.role,
           createdAt: users.createdAt,
           disabledAt: users.disabledAt,
+          /** 上次解除限制後的未取貨次數 */
+          uncollected: sql<number>`count(*) filter (where ${orders.uncollectedAt} > coalesce(${users.codResetAt}, '-infinity'))`.mapWith(Number),
           orderCount: count(orders.id).mapWith(Number),
           totalSpent: sql<number>`COALESCE(SUM(CASE WHEN ${orders.isPaid} THEN ${orders.totalAmount} ELSE 0 END), 0)`.mapWith(
             Number,
@@ -150,6 +152,12 @@ export class AdminUsersService {
       if (disabled) await this.sessions.revokeAll(targetUserId, "disabled", undefined, tx);
       return updated;
     });
+  }
+
+  async resetCod(id: string) {
+    const [updated] = await getDb().update(users).set({ codResetAt: new Date() }).where(eq(users.id, id)).returning({ id: users.id, codResetAt: users.codResetAt });
+    if (!updated) throw new NotFoundException(`找不到會員：${id}`);
+    return updated;
   }
 
   /** 刪除會員：解除訂單綁定 (以保留歷史銷售紀錄)，刪除購物車與評價後移除會員 */

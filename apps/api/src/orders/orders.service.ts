@@ -3,6 +3,7 @@ import {
   Inject,
   Injectable,
   ConflictException,
+  ForbiddenException,
   NotFoundException,
   ServiceUnavailableException,
 } from "@nestjs/common";
@@ -13,10 +14,11 @@ import {
   orderItems,
   paymentAttempts,
   refunds,
+  users,
   type Order,
   type Tx,
 } from "@repo/db";
-import { and, count, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNotNull, or, sql, type SQL } from "drizzle-orm";
 import { RateLimitService } from "../auth/rate-limit.service";
 import { APP_CONFIG, type AppConfig } from "../config/app-config";
 import { CartService } from "../cart/cart.service";
@@ -168,6 +170,7 @@ export class OrdersService {
     await this.rateLimit.consume({ name: "order", subject: dto.userId, max: this.config.orderLimits.perHour, windowSec: 3600 });
     const { order, attempt, taken } = await db.transaction(async (tx) => {
       if (isCod) await this.assertCodAllowed(tx, dto.userId, dto.recipientPhone);
+      else await this.assertUnpaidAllowed(tx, dto.userId);
       // 在同一交易內取走購物車項目：連點或並行送出時，同一份購物車只會成立一筆訂單
       const taken = cartItemIds.length ? await tx.delete(cartItems).where(inArray(cartItems.id, cartItemIds)).returning() : [];
       if (taken.length !== cartItemIds.length) throw new ConflictException("購物車內容已變更，請重新確認後再送出");
@@ -177,6 +180,12 @@ export class OrdersService {
       const locked = await this.inventory.lock(tx, lineItems.map((i) => i.productId));
       const lines = this.inventory.assertAvailable(locked, lineItems);
       const subtotal = lines.reduce((sum, i) => sum + i.quantity * locked.get(i.productId)!.price, 0);
+      const totalAmount = subtotal + calcShippingFee(subtotal);
+      const { codMaxAmount } = this.config.orderLimits;
+      if (isCod && totalAmount > codMaxAmount) {
+        throw new BadRequestException(`貨到付款每筆上限為 NT$${codMaxAmount.toLocaleString("zh-TW")}，請改用線上付款`);
+      }
+      const stockHoldExpiresAt = isCod ? null : this.payments.holdUntil();
       const merchantTradeNo = generateMerchantTradeNo();
 
       const [order] = await tx
@@ -184,7 +193,8 @@ export class OrdersService {
         .values({
           merchantTradeNo,
           userId: dto.userId || null,
-          totalAmount: subtotal + calcShippingFee(subtotal),
+          totalAmount,
+          stockHoldExpiresAt,
           status: "pending",
           recipientName: dto.recipientName,
           recipientPhone: dto.recipientPhone,
@@ -227,6 +237,8 @@ export class OrdersService {
         await this.inventory.deductForOrder(tx, order.id);
         return { order, attempt: null, taken };
       }
+      // 下單即保留庫存；付款時不會重複扣，逾期由 OrderExpiryService 釋出
+      if (stockHoldExpiresAt) await this.inventory.deductForOrder(tx, order.id);
       return { order, attempt: await this.payments.createAttempt(tx, order, merchantTradeNo), taken };
     });
 
@@ -259,7 +271,11 @@ export class OrdersService {
    * 以交易鎖排隊（先會員、後電話），避免並行下單繞過上限。
    */
   private async assertCodAllowed(tx: Tx, userId: string, phone: string) {
-    const max = this.config.orderLimits.openCod;
+    const { openCod: max, codMaxUncollected } = this.config.orderLimits;
+    const user = await tx.query.users.findFirst({ where: eq(users.id, userId) });
+    if (!user?.isEmailVerified) {
+      throw new ForbiddenException("使用貨到付款前需先驗證 Email：請登出後以「忘記密碼」收取驗證碼並重設密碼，即完成驗證");
+    }
     for (const [key, match] of [
       [`cod:user:${userId}`, eq(orders.userId, userId)],
       [`cod:phone:${phone}`, eq(orders.recipientPhone, phone)],
@@ -271,6 +287,47 @@ export class OrdersService {
         .where(and(match, eq(orders.paymentType, "CVS_COD"), inArray(orders.status, ["pending", "shipped"])));
       if (open >= max) throw new ConflictException("尚有未完成取貨的貨到付款訂單，請完成取貨後再下單，或改用線上付款");
     }
+    if ((await this.countUncollected(tx, user, phone)) >= codMaxUncollected) {
+      throw new ForbiddenException("因先前有多次未取貨紀錄，目前無法使用貨到付款，請改用線上付款或聯絡客服");
+    }
+  }
+
+  /** 以會員或收件電話計算；人工解除後重新起算 */
+  private async countUncollected(tx: Tx, user: { id: string; codResetAt: Date | null }, phone: string) {
+    const [{ total }] = await tx
+      .select({ total: count() })
+      .from(orders)
+      .where(
+        and(
+          or(eq(orders.userId, user.id), eq(orders.recipientPhone, phone)),
+          user.codResetAt ? gt(orders.uncollectedAt, user.codResetAt) : isNotNull(orders.uncollectedAt),
+        ),
+      );
+    return total;
+  }
+
+  /** 未付款訂單會占用庫存，限制同一會員同時保留的筆數 */
+  private async assertUnpaidAllowed(tx: Tx, userId: string) {
+    const { openUnpaid, stockHoldMinutes } = this.config.orderLimits;
+    if (!stockHoldMinutes) return;
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`unpaid:${userId}`}, 0))`);
+    const [{ open }] = await tx
+      .select({ open: count() })
+      .from(orders)
+      .where(and(eq(orders.userId, userId), eq(orders.status, "pending"), isNotNull(orders.stockHoldExpiresAt)));
+    if (open >= openUnpaid) throw new ConflictException("尚有未付款的訂單，請先到「我的訂單」完成付款，或等待逾期自動取消後再下單");
+  }
+
+  /** 超商退回未取貨的包裹：取消訂單並計入未取貨次數。商品須驗貨後再由管理員調整庫存 */
+  async markUncollected(id: string) {
+    await getDb().transaction(async (tx) => {
+      const [order] = await tx.select().from(orders).where(eq(orders.id, id)).for("update");
+      if (!order) throw new NotFoundException(`找不到訂單：${id}`);
+      if (order.paymentType !== "CVS_COD" || order.status !== "shipped") throw new ConflictException("只有已出貨的貨到付款訂單可以標記未取貨");
+      const now = new Date();
+      await tx.update(orders).set({ status: "cancelled", cancelReason: "uncollected", uncollectedAt: now, updatedAt: now }).where(eq(orders.id, id));
+    });
+    return this.getById(id);
   }
 
   async getById(id: string) {
@@ -314,7 +371,7 @@ export class OrdersService {
       };
 
       // 貨到付款訂單已扣庫存並建立物流，不可再線上付款
-      const canRepay = order.status === "pending" && order.paymentType !== "CVS_COD" && this.payments.available;
+      const canRepay = order.status === "pending" && order.paymentType !== "CVS_COD" && this.payments.available && !(order.stockHoldExpiresAt && order.stockHoldExpiresAt.getTime() <= Date.now());
       return { ...enhancedOrder, canRepay };
     });
   }
@@ -391,7 +448,7 @@ export class OrdersService {
       if (!allowed.includes(next)) throw new ConflictException(`訂單無法由「${current}」改為「${next}」`);
 
       if (next === "paid") return this.payments.settleManually(tx, order, adminId);
-      await tx.update(orders).set({ status: next, updatedAt: new Date() }).where(eq(orders.id, id));
+      await tx.update(orders).set({ status: next, updatedAt: new Date(), ...(next === "completed" ? { completedAt: new Date() } : {}) }).where(eq(orders.id, id));
       if (next === "cancelled") await this.onCancelled(tx, order);
     });
     this.jobs.kick();

@@ -142,6 +142,7 @@ describe("後台權限", () => {
     ["post", `/admin/payments/${id}/reconcile`], ["post", `/admin/orders/${id}/refunds`], ["post", `/admin/refunds/${id}/resolve`],
     ["post", `/admin/orders/${id}/review/resolve`], ["post", `/admin/jobs/${id}/retry`],
     ["get", "/admin/users"], ["get", `/admin/users/${id}/orders`], ["patch", `/admin/users/${id}/role`], ["patch", `/admin/users/${id}/status`], ["delete", `/admin/users/${id}`], ["post", `/admin/users/${id}/reset-mfa`], ["get", "/admin/audit-logs"],
+    ["post", `/admin/users/${id}/cod-reset`], ["post", `/admin/orders/${id}/uncollected`],
     ["get", "/admin/media"], ["get", "/admin/media/meta"], ["post", "/admin/media"], ["patch", `/admin/media/${id}`], ["delete", `/admin/media/${id}`],
     ["get", "/admin/banners"], ["post", "/admin/banners"], ["patch", `/admin/banners/${id}`], ["delete", `/admin/banners/${id}`],
     ["get", "/admin/pages"], ["patch", "/admin/pages/about"], ["get", "/admin/settings"], ["patch", "/admin/settings"],

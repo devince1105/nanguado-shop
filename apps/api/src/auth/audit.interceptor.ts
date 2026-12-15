@@ -16,9 +16,9 @@ const SNAPSHOT: Partial<Record<string, (id: string) => Promise<Row | undefined>>
       columns: { name: true, price: true, compareAtPrice: true, stock: true, variantStock: true, isActive: true },
     }),
   orders: (id) =>
-    getDb().query.orders.findFirst({ where: eq(orders.id, id), columns: { status: true, isPaid: true, invoiceStatus: true, reviewReason: true } }),
+    getDb().query.orders.findFirst({ where: eq(orders.id, id), columns: { status: true, isPaid: true, invoiceStatus: true, reviewReason: true, cancelReason: true } }),
   refunds: (id) => getDb().query.refunds.findFirst({ where: eq(refunds.id, id), columns: { amount: true, status: true } }),
-  users: (id) => getDb().query.users.findFirst({ where: eq(users.id, id), columns: { role: true, disabledAt: true } }),
+  users: (id) => getDb().query.users.findFirst({ where: eq(users.id, id), columns: { role: true, disabledAt: true, codResetAt: true } }),
 };
 
 function diff(before: Row | undefined, after: Row | undefined) {
