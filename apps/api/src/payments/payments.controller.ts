@@ -1,0 +1,125 @@
+import { Body, Controller, Get, Header, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, UseGuards, ConflictException } from "@nestjs/common";
+import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
+import { SkipThrottle } from "@nestjs/throttler";
+import { getDb, orderJobs, orders, paymentAttempts, paymentEvents, refunds } from "@repo/db";
+import { IsBoolean, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from "class-validator";
+import { desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { AdminGuard } from "../auth/admin.guard";
+import { CurrentUser } from "../auth/current-user.decorator";
+import { EcpayLogisticsService } from "../ecpay/ecpay-logistics.service";
+import { OrderJobsService } from "./order-jobs.service";
+import { PaymentTransactionService } from "./payment-transaction.service";
+import { REVIEW_REASONS, TradeUnknownError } from "./payment.types";
+import { RefundService } from "./refund.service";
+
+class RefundDto {
+  @IsUUID() attemptId!: string;
+  @IsInt() @Min(1) @Max(100_000_000) amount!: number;
+  @IsOptional() @IsString() @MaxLength(200) reason?: string;
+  /** 前端每次操作產生一個，重送時沿用 */
+  @IsUUID() idempotencyKey!: string;
+}
+class ResolveRefundDto {
+  @IsBoolean() succeeded!: boolean;
+  @IsOptional() @IsString() @MaxLength(64) providerRef?: string;
+}
+
+@ApiTags("Payments")
+@Controller("payments")
+export class PaymentsController {
+  constructor(
+    private readonly payments: PaymentTransactionService,
+    private readonly logistics: EcpayLogisticsService,
+  ) {}
+
+  /** 藍新 NotifyURL */
+  @Post("newebpay/notify")
+  @SkipThrottle()
+  @HttpCode(200)
+  @Header("Content-Type", "text/plain")
+  newebpayNotify(@Body() payload: Record<string, unknown>) {
+    return this.payments.handleCallback("newebpay", payload);
+  }
+
+  /** 結帳頁可用的付款 / 配送方式 */
+  @Get("options")
+  options() {
+    return { onlinePayment: this.payments.available, storePickup: this.logistics.enabled };
+  }
+}
+
+@ApiTags("Admin - Payments")
+@ApiBearerAuth()
+@Controller("admin")
+@UseGuards(AdminGuard)
+export class AdminPaymentsController {
+  constructor(
+    private readonly payments: PaymentTransactionService,
+    private readonly refundService: RefundService,
+    private readonly jobs: OrderJobsService,
+  ) {}
+
+  /** 需要人工處理的訂單 */
+  @Get("payment-reviews")
+  async reviews() {
+    const rows = await getDb()
+      .select({ id: orders.id, merchantTradeNo: orders.merchantTradeNo, status: orders.status, totalAmount: orders.totalAmount, reviewReason: orders.reviewReason, reviewAt: orders.reviewAt })
+      .from(orders)
+      .where(isNotNull(orders.reviewReason))
+      .orderBy(desc(orders.reviewAt))
+      .limit(200);
+    return rows.map((r) => ({ ...r, reviewText: REVIEW_REASONS[r.reviewReason as keyof typeof REVIEW_REASONS] ?? r.reviewReason }));
+  }
+
+  @Get("orders/:id/payments")
+  async detail(@Param("id", ParseUUIDPipe) id: string) {
+    const db = getDb();
+    const attempts = await db.query.paymentAttempts.findMany({ where: eq(paymentAttempts.orderId, id) });
+    const [events, refundRows, jobs] = await Promise.all([
+      attempts.length
+        ? db.query.paymentEvents.findMany({ where: inArray(paymentEvents.attemptId, attempts.map((a) => a.id)), orderBy: desc(paymentEvents.createdAt), limit: 50 })
+        : [],
+      db.query.refunds.findMany({ where: eq(refunds.orderId, id) }),
+      db.query.orderJobs.findMany({ where: eq(orderJobs.orderId, id) }),
+    ]);
+    return { attempts, events, refunds: refundRows, jobs };
+  }
+
+  /** 以原供應商查詢付款結果 */
+  @Post("payments/:attemptId/reconcile")
+  async reconcile(@Param("attemptId", ParseUUIDPipe) attemptId: string) {
+    const attempt = await getDb().query.paymentAttempts.findFirst({ where: eq(paymentAttempts.id, attemptId) });
+    if (!attempt) throw new NotFoundException("找不到付款紀錄");
+    try {
+      return { outcome: await this.payments.reconcile(attempt) };
+    } catch (err) {
+      if (err instanceof TradeUnknownError) throw new ConflictException(`結果不明：${err.message}`);
+      throw err;
+    }
+  }
+
+  @Post("orders/:id/refunds")
+  refund(@Param("id", ParseUUIDPipe) id: string, @Body() dto: RefundDto, @CurrentUser() admin: { userId: string }) {
+    return this.refundService.request(id, admin.userId, dto);
+  }
+
+  @Post("refunds/:id/resolve")
+  resolveRefund(@Param("id", ParseUUIDPipe) id: string, @Body() dto: ResolveRefundDto) {
+    return this.refundService.resolve(id, dto.succeeded, dto.providerRef);
+  }
+
+  /** 人工處理完成後結案 */
+  @Post("orders/:id/review/resolve")
+  async resolveReview(@Param("id", ParseUUIDPipe) id: string) {
+    const [row] = await getDb().update(orders).set({ reviewReason: null, reviewAt: null }).where(eq(orders.id, id)).returning({ id: orders.id });
+    if (!row) throw new NotFoundException("找不到訂單");
+    return row;
+  }
+
+  @Post("jobs/:id/retry")
+  async retryJob(@Param("id", ParseUUIDPipe) id: string) {
+    const job = await this.jobs.retry(id);
+    if (!job) throw new NotFoundException("找不到可重試的作業");
+    return job;
+  }
+}

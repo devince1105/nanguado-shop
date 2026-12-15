@@ -28,8 +28,6 @@ export class EcpayInvoiceService {
     const cfg = this.config.ecpay.invoice;
     if (!cfg.enabled) return { success: false, rtnCode: 0, message: "電子發票未啟用" };
     const { merchantId } = cfg;
-    const apiUrl = `${cfg.baseUrl}/B2CInvoice/Issue`;
-    const ecpay = new EcpayService(cfg);
 
     // 格式化品項明細 (新版 JSON 規格：Items 為物件陣列)
     const invoiceItems: any[] = [];
@@ -107,64 +105,23 @@ export class EcpayInvoiceService {
       dataPayload.CarrierType = "1";
     }
 
-    try {
-      // JSON ➔ URLEncode ➔ AES-128-CBC ➔ Base64
-      const jsonStr = JSON.stringify(dataPayload);
-      const urlEncoded = encodeURIComponent(jsonStr);
-      const encryptedData = ecpay.encryptAES(urlEncoded);
+    const result = await this.call("Issue", dataPayload);
+    if (result.rtnCode !== 1 || !result.data?.InvoiceNo) return { success: false, rtnCode: result.rtnCode, message: result.message };
+    return { success: true, invoiceNo: String(result.data.InvoiceNo), invoiceDate: String(result.data.InvoiceDate ?? ""), rtnCode: 1, message: result.message };
+  }
 
-      const requestPayload = {
-        MerchantID: merchantId,
-        RqHeader: {
-          Timestamp: Math.floor(Date.now() / 1000),
-        },
-        Data: encryptedData,
-      };
-
-      this.logger.log(`📡 送出新版電子發票開立請求，訂單：${order.merchantTradeNo}`);
-      const response = await fetch(apiUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(requestPayload),
-      });
-
-      if (!response.ok) {
-        const errText = await response.text();
-        this.logger.error(`HTTP 錯誤：${response.status} - ${errText}`);
-        return { success: false, rtnCode: response.status, message: "綠界通訊異常" };
-      }
-
-      const responseJson = (await response.json()) as any;
-      if (!responseJson.Data) {
-        this.logger.error(`綠界回傳無 Data 欄位：${JSON.stringify(responseJson)}`);
-        return {
-          success: false,
-          rtnCode: responseJson.TransCode ?? -1,
-          message: responseJson.TransMsg ?? "回傳格式不符",
-        };
-      }
-
-      // 解密 Data 欄位：Base64 ➔ Decrypt ➔ URLDecode ➔ JSON
-      const decryptedBase64 = ecpay.decryptAES(responseJson.Data);
-      const decodedJsonStr = decodeURIComponent(decryptedBase64);
-      const resultData = JSON.parse(decodedJsonStr);
-
-      this.logger.log(`📥 綠界解密後開立結果：${JSON.stringify(resultData)}`);
-
-      const rtnCode = Number(resultData.RtnCode ?? "0");
-      const rtnMsg = resultData.RtnMsg || "";
-      const invoiceNo = resultData.InvoiceNo || undefined;
-      const invoiceDate = resultData.InvoiceDate || undefined;
-
-      if (rtnCode === 1 && invoiceNo) {
-        return { success: true, invoiceNo, invoiceDate, rtnCode, message: rtnMsg };
-      } else {
-        return { success: false, rtnCode, message: rtnMsg };
-      }
-    } catch (err) {
-      this.logger.error(`💥 發票開立例外錯誤`, err as Error);
-      return { success: false, rtnCode: -1, message: (err as Error).message };
-    }
+  /**
+   * 以訂單編號查詢是否已開立（GetIssue，developers.ecpay.com.tw/?p=7923）。
+   * 查無資料回傳 null；通訊異常則丟錯，不可當作「沒開過」而重開。
+   */
+  async findByOrder(order: Pick<Order, "merchantTradeNo">): Promise<EcpaysInvoiceResult | null> {
+    const cfg = this.config.ecpay.invoice;
+    if (!cfg.enabled) return null;
+    const result = await this.call("GetIssue", { MerchantID: cfg.merchantId, RelateNumber: order.merchantTradeNo });
+    if (!result.data) throw new Error("發票查詢結果不明");
+    const number = result.data.IIS_Number;
+    if (result.rtnCode !== 1 || !number) return null;
+    return { success: true, invoiceNo: String(number), invoiceDate: String(result.data.IIS_Create_Date ?? ""), rtnCode: 1, message: "" };
   }
 
   /**
@@ -174,8 +131,6 @@ export class EcpayInvoiceService {
     const cfg = this.config.ecpay.invoice;
     if (!cfg.enabled) return { success: false, rtnCode: 0, message: "電子發票未啟用" };
     const { merchantId } = cfg;
-    const apiUrl = `${cfg.baseUrl}/B2CInvoice/Invalid`;
-    const ecpay = new EcpayService(cfg);
 
     // Data 內層參數 (InvoiceDate 需格式化為 YYYY-MM-DD)
     const dataPayload = {
@@ -185,59 +140,42 @@ export class EcpayInvoiceService {
       Reason: reason,
     };
 
+    const result = await this.call("Invalid", dataPayload);
+    return { success: result.rtnCode === 1, rtnCode: result.rtnCode, message: result.message };
+  }
+
+  /** JSON → URLEncode → AES-128-CBC → Base64；log 只記錄結果代碼，不含內容 */
+  private async call(
+    operation: "Issue" | "Invalid" | "GetIssue",
+    payload: Record<string, unknown>,
+  ): Promise<{ rtnCode: number; message: string; data?: Record<string, unknown> }> {
+    const cfg = this.config.ecpay.invoice;
+    if (!cfg.enabled) return { rtnCode: 0, message: "電子發票未啟用" };
+    const ecpay = new EcpayService(cfg);
     try {
-      const jsonStr = JSON.stringify(dataPayload);
-      const urlEncoded = encodeURIComponent(jsonStr);
-      const encryptedData = ecpay.encryptAES(urlEncoded);
-
-      const requestPayload = {
-        MerchantID: merchantId,
-        RqHeader: {
-          Timestamp: Math.floor(Date.now() / 1000),
-        },
-        Data: encryptedData,
-      };
-
-      this.logger.log(`📡 送出新版電子發票作廢請求，發票號碼：${invoiceNo}`);
-      const response = await fetch(apiUrl, {
+      const response = await fetch(`${cfg.baseUrl}/B2CInvoice/${operation}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(requestPayload),
+        body: JSON.stringify({
+          MerchantID: cfg.merchantId,
+          RqHeader: { Timestamp: Math.floor(Date.now() / 1000) },
+          Data: ecpay.encryptAES(encodeURIComponent(JSON.stringify(payload))),
+        }),
+        signal: AbortSignal.timeout(15_000),
       });
-
       if (!response.ok) {
-        const errText = await response.text();
-        this.logger.error(`HTTP 作廢錯誤：${response.status} - ${errText}`);
-        return { success: false, rtnCode: response.status, message: "綠界通訊異常" };
+        this.logger.error(`發票 ${operation} HTTP ${response.status}`);
+        return { rtnCode: response.status, message: "綠界通訊異常" };
       }
-
-      const responseJson = (await response.json()) as any;
-      if (!responseJson.Data) {
-        this.logger.error(`綠界回傳無 Data 欄位：${JSON.stringify(responseJson)}`);
-        return {
-          success: false,
-          rtnCode: responseJson.TransCode ?? -1,
-          message: responseJson.TransMsg ?? "回傳格式不符",
-        };
-      }
-
-      const decryptedBase64 = ecpay.decryptAES(responseJson.Data);
-      const decodedJsonStr = decodeURIComponent(decryptedBase64);
-      const resultData = JSON.parse(decodedJsonStr);
-
-      this.logger.log(`📥 綠界解密後作廢結果：${JSON.stringify(resultData)}`);
-
-      const rtnCode = Number(resultData.RtnCode ?? "0");
-      const rtnMsg = resultData.RtnMsg || "";
-
-      if (rtnCode === 1) {
-        return { success: true, rtnCode, message: rtnMsg };
-      } else {
-        return { success: false, rtnCode, message: rtnMsg };
-      }
+      const envelope = (await response.json()) as { Data?: string; TransCode?: number; TransMsg?: string };
+      if (!envelope.Data) return { rtnCode: envelope.TransCode ?? -1, message: envelope.TransMsg ?? "回傳格式不符" };
+      const data = JSON.parse(decodeURIComponent(ecpay.decryptAES(envelope.Data).replace(/\+/g, "%20"))) as Record<string, unknown>;
+      const rtnCode = Number(data.RtnCode ?? 0);
+      this.logger.log(`發票 ${operation} 結果代碼 ${rtnCode}`);
+      return { rtnCode, message: String(data.RtnMsg ?? "").slice(0, 200), data };
     } catch (err) {
-      this.logger.error(`💥 發票作廢例外錯誤`, err as Error);
-      return { success: false, rtnCode: -1, message: (err as Error).message };
+      this.logger.error(`發票 ${operation} 例外：${(err as Error).name}`);
+      return { rtnCode: -1, message: "綠界通訊異常" };
     }
   }
 }

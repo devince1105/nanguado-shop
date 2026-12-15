@@ -110,8 +110,12 @@ export type Order = {
   items: OrderItem[];
   subtotal: number;
   shippingFee: number;
-  /** 建單回應才有：綠界付款表單 */
-  payment?: EcpayPayment;
+  /** 建單回應才有：付款表單 */
+  payment?: PaymentForm;
+  /** 訂單列表才有：是否可重新付款 */
+  canRepay?: boolean;
+  /** 後台用：需要人工處理的原因代碼 */
+  reviewReason?: string | null;
 };
 
 /** 滿 NT$1,000 免運，未滿收 NT$60 */
@@ -122,8 +126,8 @@ export function calcShippingFee(subtotal: number): number {
   return subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : SHIPPING_FEE;
 }
 
-/** 綠界付款表單資料（由後端產生，前端隱藏 form submit） */
-export type EcpayPayment = {
+/** 付款表單資料（由後端依金流商產生，前端隱藏 form submit） */
+export type PaymentForm = {
   action: string;
   params: Record<string, string>;
 };

@@ -1,0 +1,265 @@
+import { ConflictException, Injectable, Logger, NotFoundException, type OnModuleDestroy, type OnModuleInit, ServiceUnavailableException } from "@nestjs/common";
+import { getDb, orders, paymentAttempts, paymentEvents, type DbOrTx, type Order, type OrderItem, type PaymentAttempt, type Tx } from "@repo/db";
+import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { InventoryService } from "../inventory/inventory.service";
+import { OrderJobsService } from "./order-jobs.service";
+import { PaymentRouter } from "./payment-router";
+import { TradeUnknownError, type CheckoutForm, type PaymentProvider, type ReviewReason, type TradeResult } from "./payment.types";
+import { generateMerchantTradeNo } from "./trade-no";
+
+type Source = "callback" | "query";
+export type Outcome =
+  | "paid"
+  | "duplicate"
+  | "failed"
+  | "pending"
+  | "rejected_signature"
+  | "rejected_binding"
+  | "rejected_simulated"
+  | "unknown_trade"
+  | "trade_no_conflict"
+  | ReviewReason;
+
+const isUniqueViolation = (err: unknown) => {
+  for (let e = err as { code?: string; cause?: unknown } | undefined; e; e = e.cause as typeof e) if (e.code === "23505") return true;
+  return false;
+};
+
+/**
+ * 共用付款交易層。所有供應商的通知與查詢結果都經過同一套檢查與狀態轉換：
+ * 驗簽 → 交易綁定（供應商 / 環境 / 商店 / 金額）→ 鎖定訂單 → 狀態轉換 + 扣庫存 + 排入後續作業（同一交易）。
+ */
+@Injectable()
+export class PaymentTransactionService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(PaymentTransactionService.name);
+  private timer?: NodeJS.Timeout;
+
+  constructor(
+    private readonly router: PaymentRouter,
+    private readonly inventory: InventoryService,
+    private readonly jobs: OrderJobsService,
+  ) {}
+
+  onModuleInit() {
+    if (process.env.NODE_ENV === "test") return;
+    this.timer = setInterval(() => {
+      void this.reconcileOpen().catch((err) => this.logger.error("自動對帳失敗", (err as Error).stack));
+    }, 10 * 60_000);
+    this.timer.unref();
+  }
+  onModuleDestroy() {
+    clearInterval(this.timer);
+  }
+
+  // ---------- 建立付款 ----------
+
+  assertAvailable() {
+    if (!this.router.forNewPayment().enabled) throw new ServiceUnavailableException("線上付款目前暫停服務");
+  }
+  get available() {
+    return this.router.forNewPayment().enabled;
+  }
+
+  async createAttempt(db: DbOrTx, order: Pick<Order, "id" | "totalAmount">, merchantTradeNo: string): Promise<PaymentAttempt> {
+    this.assertAvailable();
+    const provider = this.router.forNewPayment();
+    const [attempt] = await db
+      .insert(paymentAttempts)
+      .values({ orderId: order.id, merchantTradeNo, provider: provider.code, mode: provider.mode, merchantId: provider.merchantId, amount: order.totalAmount })
+      .returning();
+    return attempt;
+  }
+
+  checkoutForm(order: Order, items: OrderItem[], attempt: PaymentAttempt): CheckoutForm {
+    return this.router.byCode(attempt.provider)!.buildCheckout(order, items, attempt);
+  }
+
+  /**
+   * 重新付款。先確認先前每一次付款都沒有成功；結果不明時拒絕，避免重複扣款。
+   */
+  async repay(orderId: string): Promise<CheckoutForm> {
+    this.assertAvailable();
+    const db = getDb();
+    const previous = await db.query.paymentAttempts.findMany({
+      where: and(eq(paymentAttempts.orderId, orderId), inArray(paymentAttempts.status, ["created", "failed"])),
+    });
+    for (const attempt of previous) {
+      let outcome: Outcome;
+      try {
+        outcome = await this.reconcile(attempt);
+      } catch (err) {
+        if (!(err instanceof TradeUnknownError)) throw err;
+        throw new ConflictException("前一次付款結果確認中，請稍後再試，以免重複扣款");
+      }
+      if (!["pending", "failed"].includes(outcome)) throw new ConflictException("已收到此訂單的付款，請重新整理訂單狀態");
+    }
+    return db.transaction(async (tx) => {
+      const [order] = await tx.select().from(orders).where(eq(orders.id, orderId)).for("update");
+      if (!order || order.status !== "pending" || order.isPaid || order.paymentType === "CVS_COD") {
+        throw new ConflictException("只有待付款的訂單才能重新付款");
+      }
+      const merchantTradeNo = generateMerchantTradeNo();
+      const attempt = await this.createAttempt(tx, order, merchantTradeNo);
+      const [updated] = await tx.update(orders).set({ merchantTradeNo, updatedAt: new Date() }).where(eq(orders.id, order.id)).returning();
+      const items = await tx.query.orderItems.findMany({ where: (i, { eq }) => eq(i.orderId, order.id) });
+      return this.checkoutForm(updated, items, attempt);
+    });
+  }
+
+  // ---------- 通知 / 查詢 ----------
+
+  /** 回傳要回覆給金流商的內容。資料庫失敗會丟錯（HTTP 500），讓金流商重送 */
+  async handleCallback(providerCode: string, payload: Record<string, unknown>): Promise<string> {
+    const provider = this.router.byCode(providerCode);
+    if (!provider) throw new NotFoundException();
+    const trade = provider.parseCallback(payload ?? {});
+    if (!trade) {
+      this.logger.warn(`${provider.code} 通知驗證失敗，已忽略`);
+      return provider.ack.rejected;
+    }
+    const outcome = await this.apply(provider, trade, "callback");
+    return outcome === "rejected_binding" ? provider.ack.rejected : provider.ack.ok;
+  }
+
+  /** 以原供應商查詢並套用結果；結果不明時丟出 TradeUnknownError */
+  async reconcile(attempt: PaymentAttempt): Promise<Outcome> {
+    const provider = this.router.byCode(attempt.provider);
+    if (!provider?.enabled || (attempt.mode && attempt.mode !== provider.mode)) {
+      throw new TradeUnknownError(`原付款供應商 ${attempt.provider} 目前無法查詢`);
+    }
+    await getDb()
+      .update(paymentAttempts)
+      .set({ checkCount: sql`${paymentAttempts.checkCount} + 1`, lastCheckedAt: new Date() })
+      .where(eq(paymentAttempts.id, attempt.id));
+    const trade = await provider.queryTrade(attempt);
+    if (trade.merchantTradeNo !== attempt.merchantTradeNo) throw new TradeUnknownError("查詢回應的訂單編號不符");
+    return this.apply(provider, trade, "query");
+  }
+
+  /** 補查遺漏通知的付款：建立 15 分鐘後起，最多查 4 次 */
+  async reconcileOpen() {
+    const due = await getDb().query.paymentAttempts.findMany({
+      where: and(
+        eq(paymentAttempts.status, "created"),
+        inArray(paymentAttempts.provider, ["ecpay", "newebpay"]),
+        lt(paymentAttempts.checkCount, 4),
+        // created_at 為無時區的 UTC
+        sql`${paymentAttempts.createdAt} < (now() AT TIME ZONE 'UTC') - interval '15 minutes' * power(4, ${paymentAttempts.checkCount})`,
+        sql`${paymentAttempts.createdAt} > (now() AT TIME ZONE 'UTC') - interval '3 days'`,
+      ),
+      limit: 20,
+    });
+    for (const attempt of due) {
+      await this.reconcile(attempt).catch((err) => this.logger.warn(`對帳 ${attempt.merchantTradeNo}：${(err as Error).message}`));
+    }
+  }
+
+  private async record(db: DbOrTx, provider: string, attemptId: string | null, source: string, outcome: string, trade?: Partial<TradeResult>) {
+    await db.insert(paymentEvents).values({
+      provider,
+      attemptId,
+      source,
+      outcome,
+      summary: trade
+        ? { code: trade.code, state: trade.state, amount: Number.isFinite(trade.amount) ? trade.amount : null, tradeNo: trade.providerTradeNo, type: trade.paymentType, simulated: trade.simulated }
+        : {},
+    });
+  }
+
+  private async apply(provider: PaymentProvider, trade: TradeResult, source: Source): Promise<Outcome> {
+    const db = getDb();
+    const found = trade.merchantTradeNo
+      ? await db.query.paymentAttempts.findFirst({ where: eq(paymentAttempts.merchantTradeNo, trade.merchantTradeNo) })
+      : undefined;
+    if (!found) {
+      await this.record(db, provider.code, null, source, "unknown_trade", trade);
+      this.logger.warn(`${provider.code} 通知對應不到付款紀錄`);
+      return "unknown_trade";
+    }
+    let outcome: Outcome;
+    try {
+      outcome = await db.transaction((tx) => this.applyLocked(tx, provider, trade, source, found));
+    } catch (err) {
+      if (!isUniqueViolation(err)) throw err;
+      await this.record(db, provider.code, found.id, source, "trade_no_conflict", trade);
+      outcome = "trade_no_conflict";
+    }
+    const log = `付款 ${found.merchantTradeNo}（${provider.code}/${source}）：${outcome}`;
+    if (["paid", "duplicate", "pending", "failed"].includes(outcome)) this.logger.log(log);
+    else this.logger.warn(log);
+    if (outcome === "paid" || outcome === "oversold") this.jobs.kick();
+    return outcome;
+  }
+
+  private async applyLocked(tx: Tx, provider: PaymentProvider, trade: TradeResult, source: Source, found: PaymentAttempt): Promise<Outcome> {
+    // 固定加鎖順序：訂單 → 付款 → 商品
+    const [order] = await tx.select().from(orders).where(eq(orders.id, found.orderId)).for("update");
+    const [attempt] = await tx.select().from(paymentAttempts).where(eq(paymentAttempts.id, found.id)).for("update");
+    const finish = async (outcome: Outcome, review = false) => {
+      await this.record(tx, provider.code, attempt.id, source, outcome, trade);
+      if (review) await this.flag(tx, order.id, outcome as ReviewReason);
+      return outcome;
+    };
+
+    // 交易必須屬於同一供應商、同一環境、同一商店
+    if (
+      attempt.provider !== provider.code ||
+      (attempt.mode && attempt.mode !== provider.mode) ||
+      trade.merchantId !== provider.merchantId ||
+      (attempt.merchantId && attempt.merchantId !== trade.merchantId)
+    ) {
+      return finish("rejected_binding");
+    }
+    // 正式環境不接受模擬付款
+    if (trade.simulated && provider.mode === "production") return finish("rejected_simulated");
+    if (attempt.status === "paid") return finish("duplicate");
+
+    if (trade.state !== "paid") {
+      const failed = trade.state === "failed";
+      if (failed && attempt.status === "created") {
+        await tx.update(paymentAttempts).set({ status: "failed" }).where(eq(paymentAttempts.id, attempt.id));
+      }
+      return finish(failed ? "failed" : "pending");
+    }
+
+    const paid = { providerTradeNo: trade.providerTradeNo ?? null, paymentType: trade.paymentType?.slice(0, 50) ?? null, paidAt: trade.paidAt ?? new Date() };
+    if (trade.currency !== attempt.currency || trade.amount !== (attempt.amount ?? order.totalAmount)) {
+      await tx.update(paymentAttempts).set({ ...paid, status: "exception" }).where(eq(paymentAttempts.id, attempt.id));
+      return finish("amount_mismatch", true);
+    }
+
+    await tx.update(paymentAttempts).set({ ...paid, status: "paid", amount: trade.amount }).where(eq(paymentAttempts.id, attempt.id));
+
+    // 已收到錢但訂單無法正常轉為已付款：保留款項紀錄，轉人工處理
+    if (order.status === "cancelled") return finish("paid_after_cancel", true);
+    if (order.isPaid) return finish("duplicate_payment", true);
+    if (order.status !== "pending" || order.paymentType === "CVS_COD") return finish("unexpected_payment", true);
+
+    const complete = await this.settle(tx, order, {
+      paymentType: paid.paymentType ?? provider.code,
+      paidAt: paid.paidAt,
+      // 顯示實際完成付款的那組編號
+      merchantTradeNo: attempt.merchantTradeNo,
+    });
+    return complete ? finish("paid") : finish("oversold", true);
+  }
+
+  /** 訂單轉為已付款、扣庫存並排入後續作業。庫存不足時仍保留付款，但不自動建立物流 */
+  private async settle(tx: Tx, order: Order, values: { paymentType: string; paidAt: Date; merchantTradeNo?: string }) {
+    await tx.update(orders).set({ ...values, isPaid: true, status: "paid", updatedAt: new Date() }).where(eq(orders.id, order.id));
+    const complete = await this.inventory.deductForOrder(tx, order.id);
+    await this.jobs.enqueuePaid(tx, order, complete);
+    return complete;
+  }
+
+  /** 管理員人工確認收款（例如臨櫃匯款）；需已鎖定訂單 */
+  async settleManually(tx: Tx, order: Order, adminId: string) {
+    const complete = await this.settle(tx, order, { paymentType: order.paymentType ?? "Manual", paidAt: new Date() });
+    await tx.insert(paymentEvents).values({ provider: "manual", source: "manual", outcome: "paid", summary: { orderId: order.id, adminId } });
+    if (!complete) await this.flag(tx, order.id, "oversold");
+  }
+
+  async flag(db: DbOrTx, orderId: string, reason: ReviewReason) {
+    await db.update(orders).set({ reviewReason: reason, reviewAt: new Date(), updatedAt: new Date() }).where(eq(orders.id, orderId));
+  }
+}

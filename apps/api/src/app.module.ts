@@ -5,7 +5,6 @@ import { ProductsModule } from "./products/products.module";
 import { CategoriesModule } from "./categories/categories.module";
 import { CartModule } from "./cart/cart.module";
 import { OrdersModule } from "./orders/orders.module";
-import { EcpayModule } from "./ecpay/ecpay.module";
 import { AuthModule } from "./auth/auth.module";
 import { AdminModule } from "./admin/admin.module";
 import { ReviewsModule } from "./reviews/reviews.module";
@@ -16,6 +15,7 @@ import { BannersModule } from "./banners/banners.module";
 import { MailModule } from "./mail/mail.module";
 import { AuthCoreModule } from "./auth/auth-core.module";
 import { IpThrottlerGuard } from "./auth/ip-throttler.guard";
+import { PaymentsModule } from "./payments/payments.module";
 import { AppConfigModule } from "./config/config.module";
 
 @Module({
@@ -37,7 +37,7 @@ import { AppConfigModule } from "./config/config.module";
     CategoriesModule,
     CartModule,
     OrdersModule,
-    EcpayModule,
+    PaymentsModule,
     AuthModule,
     AdminModule,
     ReviewsModule,

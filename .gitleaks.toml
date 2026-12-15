@@ -2,6 +2,6 @@ title = "nanguado-shop"
 [extend]
 useDefault = true
 [[allowlists]]
-description = "綠界官方文件公開的測試商店金鑰與測試專用假值（非機密）"
+description = "綠界官方文件與藍新公開範例的測試商店金鑰與測試專用假值（非機密）"
 regexTarget = "match"
-regexes = ['''5294y06JbISpM5x9''', '''v77hoKGq4kWxNNIS''', '''ejCk326UnaZWKisg''', '''q9jcZX8Ib9LM8wYk''', '''XBERn1YOvpM9nfZc''', '''h1ONHk4P4yqbl5LK''', '''q7Wm2Zk9Lx4Vb8Nc3Rt6Yp1Hs5Dg0FjA''', '''test-only-0123456789''']
+regexes = ['''5294y06JbISpM5x9''', '''v77hoKGq4kWxNNIS''', '''ejCk326UnaZWKisg''', '''q9jcZX8Ib9LM8wYk''', '''XBERn1YOvpM9nfZc''', '''h1ONHk4P4yqbl5LK''', '''q7Wm2Zk9Lx4Vb8Nc3Rt6Yp1Hs5Dg0FjA''', '''test-only-0123456789''', '''Fs5cX1TGqYM2PpdbE14a9H83YQSQF5jn''', '''C6AcmfqJILwgnhIP''']

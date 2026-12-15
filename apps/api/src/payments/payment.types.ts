@@ -1,0 +1,70 @@
+import type { Order, OrderItem, PaymentAttempt } from "@repo/db";
+import type { PaymentProviderCode, ServiceMode } from "../config/app-config";
+
+/** 前端以隱藏表單 POST 到金流收銀台 */
+export type CheckoutForm = { provider: PaymentProviderCode; action: string; params: Record<string, string> };
+
+/** 各家金流結果的共同格式；已完成驗簽才會產生 */
+export type TradeResult = {
+  merchantId: string;
+  merchantTradeNo: string;
+  amount: number;
+  currency: "TWD";
+  state: "paid" | "pending" | "failed" | "not_found";
+  /** 由金流後台觸發的模擬付款，沒有實際收款 */
+  simulated: boolean;
+  providerTradeNo?: string;
+  paymentType?: string;
+  paidAt?: Date;
+  code: string;
+};
+
+/** 查詢不到明確結果時丟出；呼叫端不可當作「未付款」 */
+export class TradeUnknownError extends Error {}
+
+export type RefundOutcome = {
+  /** manual_required：需至金流商後台處理；unknown：結果不明，禁止自動重送 */
+  state: "succeeded" | "failed" | "unknown" | "manual_required";
+  providerRef?: string;
+};
+
+export interface PaymentProvider {
+  readonly code: PaymentProviderCode;
+  readonly enabled: boolean;
+  readonly mode: ServiceMode | null;
+  readonly merchantId: string | null;
+  buildCheckout(order: Order, items: OrderItem[], attempt: PaymentAttempt): CheckoutForm;
+  /** 驗簽並解析通知；簽章不合格回傳 null */
+  parseCallback(payload: Record<string, unknown>): TradeResult | null;
+  queryTrade(attempt: PaymentAttempt): Promise<TradeResult>;
+  refund(attempt: PaymentAttempt, amount: number, idempotencyKey: string): Promise<RefundOutcome>;
+  /** 回覆金流商的內容 */
+  readonly ack: { ok: string; rejected: string };
+}
+
+export const REVIEW_REASONS = {
+  amount_mismatch: "付款金額與訂單不符",
+  oversold: "已付款但庫存不足",
+  duplicate_payment: "同一訂單重複付款，需退款",
+  paid_after_cancel: "訂單取消後才收到付款，需退款",
+  unexpected_payment: "訂單狀態與付款不符",
+  refund_required: "已付款訂單遭取消，需退款",
+  cod_collected_after_cancel: "已取消的貨到付款訂單仍被取件付款",
+  job_failed: "發票、物流或通知作業失敗",
+} as const;
+export type ReviewReason = keyof typeof REVIEW_REASONS;
+
+/** 金流商回傳的台北時間字串 → Date */
+export function parseTaipeiTime(value: unknown): Date | undefined {
+  if (typeof value !== "string") return undefined;
+  const m = value.trim().match(/^(\d{4})[/-](\d{2})[/-](\d{2})[ T]?(\d{2}):(\d{2}):(\d{2})/);
+  if (!m) return undefined;
+  const date = new Date(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}+08:00`);
+  return Number.isNaN(date.getTime()) ? undefined : date;
+}
+
+/** 金額只接受非負整數字串；其他格式一律視為不合法 */
+export function parseAmount(value: unknown): number {
+  const text = typeof value === "number" ? String(value) : value;
+  return typeof text === "string" && /^\d{1,9}$/.test(text) ? Number(text) : NaN;
+}

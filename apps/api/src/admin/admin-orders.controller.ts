@@ -9,6 +9,7 @@ import {
 } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import { AdminGuard } from "../auth/admin.guard";
+import { CurrentUser } from "../auth/current-user.decorator";
 import { OrdersService } from "../orders/orders.service";
 
 @ApiTags("Admin - Orders")
@@ -32,8 +33,12 @@ export class AdminOrdersController {
   }
 
   @Patch(":id/status")
-  updateStatus(@Param("id") id: string, @Body() body: { status: string }) {
-    return this.ordersService.updateStatus(id, body?.status);
+  updateStatus(
+    @Param("id") id: string,
+    @Body() body: { status: string },
+    @CurrentUser() admin: { userId: string },
+  ) {
+    return this.ordersService.updateStatus(id, body?.status, admin.userId);
   }
 
   @Patch(":id/void-invoice")
