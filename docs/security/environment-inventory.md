@@ -16,6 +16,7 @@ API 啟動時會驗證設定；訊息只含變數名稱，不含值。
 | 寄信 | Render | `RESEND_API_KEY` 或 `SMTP_*` | 不寄信 |
 | 圖片 | Render | `R2_*` | 無法上傳 |
 | 前台 | Vercel | `NEXT_PUBLIC_API_URL`、`SSR_API_KEY`（與 Render 相同）；**不可放其他後端機密** | — |
+| 測試站標示 | Vercel（僅測試分支） | `SITE_ENV=staging` | 不顯示橫幅，正式站應留空 |
 
 `ECPAY_ACTION_URL`、`ECPAY_LOGISTICS_ACTION_URL` 已不使用：端點由模式決定，避免正式與測試混用。
 

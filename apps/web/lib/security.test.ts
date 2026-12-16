@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { NextRequest } from "next/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { middleware } from "../middleware";
 import { buildCsp } from "./csp";
 import { safeRedirect } from "./safe-redirect";
 
@@ -22,5 +24,15 @@ describe("buildCsp", () => {
     expect(get("form-action")).toContain("https://payment.ecpay.com.tw");
     expect(get("form-action")).not.toMatch(/\*|https:( |$)/);
     expect(get("frame-ancestors")).toBe("frame-ancestors 'none'");
+  });
+});
+
+describe("測試站標示", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const robots = () => middleware(new NextRequest("https://example.com/")).headers.get("x-robots-tag");
+  it("只有明確設為 staging 才禁止收錄，正式站不受影響", () => {
+    expect(robots()).toBeNull();
+    vi.stubEnv("SITE_ENV", "staging");
+    expect(robots()).toBe("noindex, nofollow");
   });
 });
