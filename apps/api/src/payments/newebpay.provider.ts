@@ -46,8 +46,11 @@ export function parseReply(body: string): Reply | null {
   return Status ? { status: Status, message: text(Message), result } : null;
 }
 
-/** 取號結果；CustomerURL 的欄位與查詢回應的 PayInfo 格式不同 */
-function parseInstructions(r: Fields): PaymentInstructions | undefined {
+/**
+ * 取號結果；CustomerURL 的欄位與查詢回應的 PayInfo 格式不同。
+ * 沙箱的 ATM 帳號是含英文字母的假帳號（例：TestAccount12345），正式環境只接受數字。
+ */
+function parseInstructions(r: Fields, sandbox: boolean): PaymentInstructions | undefined {
   const [date, time] = text(r.ExpireDate).split(" ");
   const expiresAt = parseTaipeiTime(`${date} ${time ?? (text(r.ExpireTime) || "23:59:59")}`);
   if (!expiresAt) return undefined;
@@ -55,9 +58,9 @@ function parseInstructions(r: Fields): PaymentInstructions | undefined {
   const type = text(r.PaymentType);
   const info = text(r.PayInfo);
   if (type === "VACC") {
-    const queried = info.match(/^\((\d{3})\)(\d{6,20})$/);
+    const queried = info.match(/^\((\d{3})\)(\w+)$/);
     const [bankCode, account] = queried ? [queried[1], queried[2]] : [text(r.BankCode), text(r.CodeNo)];
-    return /^\d{3}$/.test(bankCode) && /^\d{6,20}$/.test(account) ? { ...base, bankCode, account } : undefined;
+    return /^\d{3}$/.test(bankCode) && (sandbox ? /^[0-9A-Z]{6,30}$/i : /^\d{6,20}$/).test(account) ? { ...base, bankCode, account } : undefined;
   }
   if (type === "CVS") {
     const code = info || text(r.CodeNo);
@@ -167,7 +170,7 @@ export class NewebpayProvider implements PaymentProvider {
       paymentType: text(r.PaymentType).slice(0, 50) || undefined,
       method: METHOD_BY_TYPE[text(r.PaymentType)],
       paidAt: paid ? parseTaipeiTime(r.PayTime) : undefined,
-      instructions: ok && !paid ? parseInstructions(r) : undefined,
+      instructions: ok && !paid ? parseInstructions(r, cfg.mode === "sandbox") : undefined,
       code: reply.status.slice(0, 20),
     };
   }
@@ -236,7 +239,7 @@ export class NewebpayProvider implements PaymentProvider {
     const status = text(r.TradeStatus);
     const state = states[status];
     if (!state) throw new TradeUnknownError(`藍新回傳未知狀態 ${status.slice(0, 20)}`);
-    const instructions = state === "pending" ? parseInstructions(r) : undefined;
+    const instructions = state === "pending" ? parseInstructions(r, cfg.mode === "sandbox") : undefined;
     // 已取號但內容無法解讀：帳號可能仍可繳費，不可視為未付款
     if (state === "pending" && methodInfo(METHOD_BY_TYPE[text(r.PaymentType)] ?? attempt.method).deferred && !instructions && (text(r.PayInfo) || /^[1-9]/.test(text(r.ExpireDate)))) {
       throw new TradeUnknownError("藍新繳費資訊格式不符");

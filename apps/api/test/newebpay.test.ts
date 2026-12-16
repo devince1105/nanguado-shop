@@ -264,6 +264,21 @@ describe("ATM 取號", () => {
     await send("customer", issued(o, { MerchantID: "MS999" })).expect("Location", "http://localhost:3000/member/orders");
     expect((await attemptOf(o.id)).instructions).toBeNull();
   });
+  it("沙箱的測試帳號含英文字母：取號與查詢都要能顯示；正式環境只接受數字", async () => {
+    const CodeNo = "TestAccount12345";
+    const { o } = await place("atm");
+    await send("customer", issued(o, { BankCode: "004", CodeNo })).expect(303);
+    expect((await attemptOf(o.id)).instructions).toMatchObject({ bankCode: "004", account: CodeNo });
+
+    const { o: lost } = await place("atm");
+    gateway((_, b) => queried(b, { TradeStatus: "0", PaymentType: "VACC", PayTime: "0000-00-00 00:00:00", PayInfo: `(004)${CodeNo}`, ExpireDate: `${taipeiDate(1)} 23:59:59` }));
+    await t.call("post", `/admin/payments/${(await attemptOf(lost.id)).id}/reconcile`, { token: admin }).expect(201);
+    expect((await attemptOf(lost.id)).instructions).toMatchObject({ bankCode: "004", account: CodeNo });
+
+    cfg().mode = "production";
+    expect(provider.parseCallback(issued(o, { BankCode: "004", CodeNo }))!.instructions).toBeUndefined();
+    expect(provider.parseCallback(issued(o))!.instructions).toMatchObject({ account: "9900012345678" });
+  });
   it("CustomerURL 遺失：逾期處理時由查詢補回，不取消訂單", async () => {
     const { o, p } = await place("atm");
     await age(o.id, 40);
