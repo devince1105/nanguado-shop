@@ -9,11 +9,12 @@ const prod = {
   JWT_SECRET: "q7Wm2Zk9Lx4Vb8Nc3Rt6Yp1Hs5Dg0FjA",
   API_BASE_URL: "https://api.example.com",
   WEB_BASE_URL: "https://shop.example.com",
+  SSR_API_KEY: "test-only-storefront-key-0123456789",
 };
 const live = { ECPAY_MERCHANT_ID: "9999999", ECPAY_HASH_KEY: "k".repeat(16), ECPAY_HASH_IV: "v".repeat(16) };
 
 describe("正式環境設定", () => {
-  it.each(["DATABASE_URL", "JWT_SECRET", "API_BASE_URL", "WEB_BASE_URL"])("缺少 %s 時拒絕啟動", (key) => {
+  it.each(["DATABASE_URL", "JWT_SECRET", "API_BASE_URL", "WEB_BASE_URL", "SSR_API_KEY"])("缺少 %s 時拒絕啟動", (key) => {
     expect(() => loadConfig({ ...prod, [key]: undefined })).toThrow(ConfigError);
   });
   it("拒絕範例 / 過短的 JWT_SECRET，且錯誤訊息不含值", () => {

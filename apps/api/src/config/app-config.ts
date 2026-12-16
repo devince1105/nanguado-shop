@@ -278,6 +278,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
   if (paymentProvider === "newebpay" && !newebpay.enabled) warnings.push(`線上付款已停用：${newebpay.reason}`);
 
   const ssrApiKeys = read(env, "SSR_API_KEY")?.split(",").map((k) => k.trim()).filter(Boolean) ?? [];
+  if (!ssrApiKeys.length && isProduction) errors.push("SSR_API_KEY 未設定：前台讀取商品會被當成一般訪客限流");
   if (ssrApiKeys.length > 2 || ssrApiKeys.some((k) => k.length < 32 || new Set(k).size < 10 || k === jwtSecret)) {
     errors.push("SSR_API_KEY 須為 32 字元以上的獨立亂數，輪替時最多以逗號並列兩把");
   }

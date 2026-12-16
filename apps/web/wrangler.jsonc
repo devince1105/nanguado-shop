@@ -17,7 +17,6 @@
 
   "env": {
     // 正式環境：尚未綁定網域，部署後仍無法從外部連線。切換步驟見 docs/cloudflare/05-cutover-checklist.md
-    // 需先 `wrangler secret put SSR_API_KEY --env production`
     "production": {
       "name": "nanguado-shop-web",
       "workers_dev": false,
@@ -25,9 +24,11 @@
       "placement": { "region": "gcp:us-west1" },
       "limits": { "cpu_ms": 1000 },
       "observability": { "enabled": true },
+      // 缺少時 wrangler deploy 會直接失敗
+      "secrets": { "required": ["SSR_API_KEY"] },
       "vars": { "DEPLOY_STAGE": "production" }
     },
-    // 受保護的線上測試站：需先 `wrangler secret put POC_BASIC_AUTH --env poc`
+    // 受保護的線上測試站。SSR_API_KEY 使用測試值，不可與正式站相同
     "poc": {
       "name": "nanguado-shop-web-poc",
       "workers_dev": true,
@@ -41,6 +42,7 @@
       // 唯一的後端在 Render（GCP us-west1），SSR 靠近 API 執行
       "placement": { "region": "gcp:us-west1" },
       "observability": { "enabled": true },
+      "secrets": { "required": ["SSR_API_KEY", "POC_BASIC_AUTH"] },
       "vars": { "DEPLOY_STAGE": "poc" }
     }
   }

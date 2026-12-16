@@ -2,7 +2,7 @@ import { type ExecutionContext, Inject, Injectable, SetMetadata } from "@nestjs/
 import { Reflector } from "@nestjs/core";
 import { InjectThrottlerOptions, InjectThrottlerStorage, ThrottlerGuard, type ThrottlerModuleOptions, type ThrottlerRequest, type ThrottlerStorage } from "@nestjs/throttler";
 import { createHash, timingSafeEqual } from "crypto";
-import type { Request } from "express";
+import type { Request, Response } from "express";
 import { APP_CONFIG, type AppConfig } from "../config/app-config";
 import { ipBucket, resolveClientIp } from "./client-ip";
 
@@ -35,6 +35,8 @@ export class IpThrottlerGuard extends ThrottlerGuard {
   }
   protected async handleRequest(props: ThrottlerRequest): Promise<boolean> {
     if (!this.isStorefront(props.context)) return super.handleRequest(props);
+    // 讓前台能發現金鑰失效；只有送出正確金鑰者看得到
+    props.context.switchToHttp().getResponse<Response>().setHeader("x-ssr-key", "accepted");
     return super.handleRequest({ ...props, limit: props.limit * SSR_LIMIT_FACTOR, getTracker: async () => "storefront" });
   }
   protected async getTracker(req: Record<string, any>): Promise<string> {

@@ -1,5 +1,10 @@
 import type { NextConfig } from "next";
 
+// Vercel 正式部署缺少金鑰時讓建置失敗；失敗的建置不會上線，原本的網站不受影響
+if (process.env.VERCEL_ENV === "production" && !((process.env.SSR_API_KEY?.length ?? 0) >= 32)) {
+  throw new Error("SSR_API_KEY 未設定或少於 32 字元：請在 Vercel 的 Production 環境設定，值與 API 相同");
+}
+
 const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,

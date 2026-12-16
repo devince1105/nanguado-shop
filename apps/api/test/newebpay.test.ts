@@ -112,7 +112,7 @@ describe("官方向量", () => {
 });
 
 describe("設定", () => {
-  const base = { NODE_ENV: "production", DATABASE_URL: "postgresql://u:p@db.example.com/x", JWT_SECRET: "q7Wm2Zk9Lx4Vb8Nc3Rt6Yp1Hs5Dg0FjA", API_BASE_URL: "https://api.example.com", WEB_BASE_URL: "https://shop.example.com" };
+  const base = { NODE_ENV: "production", DATABASE_URL: "postgresql://u:p@db.example.com/x", JWT_SECRET: "q7Wm2Zk9Lx4Vb8Nc3Rt6Yp1Hs5Dg0FjA", API_BASE_URL: "https://api.example.com", WEB_BASE_URL: "https://shop.example.com", SSR_API_KEY: "test-only-storefront-key-0123456789" };
   const live = { NEWEBPAY_MODE: "production", NEWEBPAY_PRODUCTION_ENABLED: "true", NEWEBPAY_MERCHANT_ID: "MS1", NEWEBPAY_HASH_KEY: "k".repeat(32), NEWEBPAY_HASH_IV: "v".repeat(16) };
   const load = (over: object = {}, env: object = base) => loadConfig({ ...env, ...live, ...over }).newebpay;
   it("預設停用；正式環境須兩個開關、完整且非範例金鑰", () => {
