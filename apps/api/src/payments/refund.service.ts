@@ -22,6 +22,25 @@ function progress(attempt: PaymentAttempt, refund: Refund): "submitted" | "succe
   return s.refund === "requested" || s.refund === "processing" ? "submitted" : null;
 }
 
+/** 人工確認的收款，以及同一組編號的第二筆收款，都沒有自己的付款紀錄 */
+async function untrackedPayments(tx: Tx, orderId: string): Promise<number> {
+  const [{ n }] = await tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(paymentEvents)
+    .leftJoin(paymentAttempts, eq(paymentAttempts.id, paymentEvents.attemptId))
+    .where(or(and(eq(paymentEvents.source, "manual"), sql`${paymentEvents.summary}->>'orderId' = ${orderId}`), and(eq(paymentEvents.outcome, "second_charge"), eq(paymentAttempts.orderId, orderId))));
+  return n;
+}
+
+/** 款項已全數退回，或全額退款的結果未定；呼叫前需先鎖定訂單 */
+export async function isFullyRefunded(tx: Tx, orderId: string): Promise<boolean> {
+  const held = await tx.query.refunds.findMany({ where: and(eq(refunds.orderId, orderId), inArray(refunds.status, HOLDING)) });
+  if (!held.length) return false;
+  const received = await tx.query.paymentAttempts.findMany({ where: and(eq(paymentAttempts.orderId, orderId), inArray(paymentAttempts.status, ["paid", "exception"])) });
+  const kept = received.some((a) => held.filter((r) => r.attemptId === a.id).reduce((sum, r) => sum + r.amount, 0) < (a.amount ?? 0));
+  return !kept && !(await untrackedPayments(tx, orderId));
+}
+
 @Injectable()
 export class RefundService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RefundService.name);
@@ -201,13 +220,7 @@ export class RefundService implements OnModuleInit, OnModuleDestroy {
       .select({ online: sql<number>`count(*)::int` })
       .from(paymentAttempts)
       .where(and(eq(paymentAttempts.orderId, orderId), inArray(paymentAttempts.status, ["paid", "exception"]), sql`${paymentAttempts.refundedAmount} < coalesce(${paymentAttempts.amount}, 0)`));
-    // 人工確認的收款，以及同一組編號的第二筆收款，都沒有自己的付款紀錄
-    const [{ other }] = await tx
-      .select({ other: sql<number>`count(*)::int` })
-      .from(paymentEvents)
-      .leftJoin(paymentAttempts, eq(paymentAttempts.id, paymentEvents.attemptId))
-      .where(or(and(eq(paymentEvents.source, "manual"), sql`${paymentEvents.summary}->>'orderId' = ${orderId}`), and(eq(paymentEvents.outcome, "second_charge"), eq(paymentAttempts.orderId, orderId))));
-    const kept = online + other;
+    const kept = online + (await untrackedPayments(tx, orderId));
     if (order.status === "cancelled") return kept ? "paid_after_cancel" : null;
     if (kept > 1) return "duplicate_payment";
     if (order.status !== "paid") return null;

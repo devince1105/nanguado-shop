@@ -621,9 +621,9 @@ describe("信用卡退款", () => {
   const CLOSE = "/API/CreditCard/Close";
   const CANCEL = "/API/CreditCard/Cancel";
   async function paidOrder(method = "credit") {
-    const { o } = await place(method);
+    const { o, p } = await place(method);
     await send("notify", paid(o, method === "atm" ? { PaymentType: "VACC" } : {})).expect(200);
-    return { o, attempt: await attemptOf(o.id) };
+    return { o, p, attempt: await attemptOf(o.id) };
   }
   const ask = (o: Placed, attemptId: string, amount: number) => t.call("post", `/admin/orders/${o.id}/refunds`, { token: admin, body: { attemptId, amount, idempotencyKey: randomUUID() } });
   const reply = (b: Record<string, string>, Status = "SUCCESS") => ({ Status, Message: "", Result: { MerchantID: MID, Amt: b.Amt, MerchantOrderNo: b.MerchantOrderNo, TradeNo: b.TradeNo } });
@@ -638,6 +638,37 @@ describe("信用卡退款", () => {
     expect(calls[1].body).toMatchObject({ Version: "1.0", Amt: "1000", IndexType: "1", MerchantOrderNo: o.merchantTradeNo });
     expect(calls[1].body).not.toHaveProperty("TradeNo");
     expect((await attemptOf(o.id)).refundedAmount).toBe(1000);
+  });
+  const ship = (id: string, status = "shipped") => t.call("patch", `/admin/orders/${id}/status`, { token: admin, body: { status } });
+  it("全額退款後不可出貨或完成，只能取消；取消後回補庫存", async () => {
+    const { o, attempt, p } = await paidOrder();
+    flow("0");
+    await ask(o, attempt.id, 1000).expect(201);
+    for (const status of ["shipped", "completed"]) expect((await ship(o.id, status).expect(409)).body.message).toContain("退款");
+    expect(await stock(p.id)).toBe(4);
+    await ship(o.id, "cancelled").expect(200);
+    expect(await stock(p.id)).toBe(5);
+    expect(await order(o.id)).toMatchObject({ status: "cancelled", reviewReason: null });
+  });
+  it("全額退款結果未定時不可出貨；部分退款或退款失敗仍可出貨", async () => {
+    const pending = await paidOrder();
+    flow("3");
+    expect((await ask(pending.o, pending.attempt.id, 1000).expect(201)).body.status).toBe("submitted");
+    await ship(pending.o.id).expect(409);
+    const part = await paidOrder();
+    await ask(part.o, part.attempt.id, 400).expect(201);
+    await ship(part.o.id).expect(200);
+    const failed = await paidOrder();
+    flow("1");
+    expect((await ask(failed.o, failed.attempt.id, 300).expect(201)).body.status).toBe("failed");
+    await ship(failed.o.id).expect(200);
+  });
+  it("同時有人工收款時，退掉線上付款後仍可出貨", async () => {
+    const { o, attempt } = await paidOrder();
+    await getDb().insert(paymentEvents).values({ provider: "manual", source: "manual", outcome: "paid", summary: { orderId: o.id } });
+    flow("0");
+    await ask(o, attempt.id, 1000).expect(201);
+    await ship(o.id).expect(200);
   });
   it("等待請款：先取消請款再取消授權；部分退款不送出", async () => {
     const { o, attempt } = await paidOrder();
