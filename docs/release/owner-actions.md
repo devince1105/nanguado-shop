@@ -14,8 +14,9 @@
 - [ ] 確認寄信可用：管理員設定兩步驟驗證時需要收信
 
 ## C. 正式收款之前
-- [ ] 準備可從外部連線的 staging（API、資料庫、R2 bucket、Google OAuth），補測：Google 登入、測試卡完整付款與通知、物流建單、R2 上傳、寄信
-- [ ] staging 建好後，將 Vercel 的 Preview 環境改用 staging API（目前連到正式 API）
+- [ ] staging API 與資料庫已建立（[紀錄](../newebpay-staging.md)）。還需要 R2 bucket、Google OAuth 與寄信設定，補測：Google 登入、物流建單、R2 上傳、寄信，並以整合版本複測付款與退款
+- [ ] 決定是否接受「刷卡失敗」只有模擬測試（藍新沙箱無法產生）
+- [ ] 將 Vercel 其他分支的 Preview 改用 staging API（目前只有藍新分支已設定，其餘連到正式 API）
 - [ ] 取得綠界正式商店金鑰，完成小額付款與退款
 - [ ] 藍新：商店審核通過並提供官方串接文件
 - [ ] 隱私權政策、退換貨條款與個資保存方式由專業人士審閱

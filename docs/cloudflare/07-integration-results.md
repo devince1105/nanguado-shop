@@ -23,7 +23,7 @@ Workers 上約 6% 的載入出現 React #418（Node 約 0.5%）。頁面會重�
 原因是 Next 15.5 內建的 React 缺少官方修正，並非 Workers 本身的問題，Vercel 上同樣會發生。已收錄官方修正並加入回歸測試，見[套件補丁](../security/supply-chain.md)。
 
 ## 上線前仍須實測（BLOCKED）
-需要 staging 網域與測試憑證：Google 登入、測試卡完整付款與真實通知、退款、R2 上傳、寄信、正式網域的 TTFB 與記憶體用量。
+需要 staging 網域與測試憑證：Google 登入、整合版本的測試卡付款與退款複測（第一輪[沙箱紀錄](../newebpay-staging.md)）、R2 上傳、寄信、正式網域的 TTFB 與記憶體用量。
 
 ## `SSR_API_KEY` 設定方式
 必須是 Worker 執行期 secret（每個環境各設一次），不可放在建置變數或 `NEXT_PUBLIC_*`。本機預覽放在 `apps/web/.dev.vars`（已被 git 忽略）。

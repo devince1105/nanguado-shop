@@ -1,6 +1,12 @@
 # 藍新沙箱 Staging
 
-狀態（2026-12-15）：**尚未建立**。需要 owner 建立免費資源並輸入測試商店金鑰；完成前不會有實際交易證據。
+狀態（2026-12-16）：**已建立，第一輪沙箱驗收完成**。請款後部分退款與 ATM 逾期須等待時間，尚未驗證；結果見[第 6 節](#6-驗收紀錄)。
+
+| 服務 | 位置 | 版本 |
+|---|---|---|
+| 前台 | [Vercel 分支預覽](https://nanguado-shop-web-git-feat-ne-0b45bf-devinces-projects-841b144d.vercel.app)（需登入 Vercel） | 隨分支自動部署 |
+| API | `https://nanguado-shop-api-staging.onrender.com` | `d156e8a`，手動部署 |
+| 資料庫 | Neon 專案 `nanguado-staging`（新加坡） | migration 0000–0005 |
 
 ## 1. 資源盤點
 | 服務 | 現況 | 可否重用 |
@@ -10,7 +16,7 @@
 | Neon | 正式專案 `nanguado-shop` 為 Launch 方案，依用量計費 | 不可重用資料庫：在同一帳號另建專案 |
 | Cloudflare | Workers 測試站只有前台 | 不需要 |
 
-**注意：Vercel 的 Preview 與 Production 共用同一個 `NEXT_PUBLIC_API_URL`，預覽站目前會連到正式 API。** 必須先為 staging 分支設定專用值。
+**注意：Vercel 的 Preview 與 Production 共用同一個 `NEXT_PUBLIC_API_URL`，其他分支的預覽站仍會連到正式 API。** 只有 `feat/newebpay-4-docs` 已設定專用值。
 
 ## 2. 方案與費用
 | 方案 | 月費 | 說明 |
@@ -34,7 +40,7 @@
    ./deploy/setup-staging-db.sh
    ```
 4. **Render**：使用能存取 `devince1105/nanguado-shop` 的帳號，也就是正式 API 所在的 workspace。選 New > Blueprint，連接 repo，分支選 `feat/newebpay-4-docs`，Blueprint Path 填 `deploy/render.staging.yaml`，再輸入下表的值。
-5. **Vercel**：新增 `NEXT_PUBLIC_API_URL`，環境只選 Preview 並指定分支 `feat/newebpay-4-docs`，值為 staging API 網址，再重新部署該分支。
+5. **Vercel**：新增 `NEXT_PUBLIC_API_URL`（staging API 網址）與 `SITE_ENV=staging`，環境只選 Preview 並指定分支 `feat/newebpay-4-docs`，再重新部署該分支。後者會顯示測試橫幅並禁止搜尋引擎收錄。
 6. 回到 Render，將 `WEB_BASE_URL` 設為該分支的固定預覽網址並重新部署。
 
 ### 需要輸入的環境變數
@@ -72,25 +78,57 @@ curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' $API/api/v1/payments/ne
 再以管理員登入後台，橫幅應顯示「開發環境」，資料庫名稱不是正式庫。
 
 ## 6. 驗收紀錄
-基本 9 項與額外 7 項的操作方式見[操作手冊](newebpay-runbook.md)第 3 節。「模擬」指以本機 PostgreSQL 與模擬的藍新回應測試，不等於沙箱結果。
+操作方式見[操作手冊](newebpay-runbook.md)第 3 節。**模擬**指以本機 PostgreSQL 與模擬的藍新回應測試；**沙箱**指藍新測試環境的實際交易。兩者分開記錄，模擬通過不等於沙箱通過。
 
-| # | 項目 | 模擬 | 沙箱 | 日期／訂單編號 |
+### 交易（2026-12-16）
+| # | 項目 | 模擬 | 沙箱 | 沙箱紀錄 |
 |---|---|---|---|---|
-| 1 | 信用卡付款 | PASS | BLOCKED | |
-| 2 | 返回商店後重新付款 | PASS | BLOCKED | |
-| 3 | 授權失敗 | PASS | BLOCKED | |
-| 4 | ATM 取號 | PASS | BLOCKED | |
-| 5 | ATM 入帳 | PASS | BLOCKED | |
-| 6 | 通知遺失後補入帳 | PASS | BLOCKED | |
-| 7 | 當天全額退款 | PASS | BLOCKED | |
-| 8 | 請款後部分退款 | PASS | BLOCKED | |
-| 9 | 對帳 | PASS | BLOCKED | |
-| 10 | 新舊付款頁同時送出 | PASS | BLOCKED | |
-| 11 | 兩組編號都付款 | PASS | 不易重現 | |
-| 12 | 逾期取消後才收到通知 | PASS | BLOCKED | |
+| 1 | 信用卡付款 | PASS | **PASS** | `NGD17974075338612698`。由 NotifyURL 入帳；ReturnURL 不改變付款狀態；庫存只扣一次 |
+| 2 | 返回商店後重新付款 | PASS | **PASS** | 同上。沿用同一組編號可再次開啟付款頁 |
+| 3 | 授權失敗後重新付款 | PASS | **無法測試** | 沙箱會在送出前擋下非測試卡，兩組測試卡都會成功 |
+| 4 | ATM 取號 | PASS | **PASS**（修正後） | `NGD17974080724350187`、`NGD17974099486665474` |
+| 5 | ATM 入帳 | PASS | **PASS** | `NGD17974080724350187`，以藍新後台「模擬觸發」 |
+| 6 | 通知遺失後補入帳 | PASS | 未驗證 | 主動查詢已在沙箱確認可用，但未實際中斷通知 |
+| 7 | 當天全額退款 | PASS | **PASS** | `NGD17974075338612698`。藍新後台顯示「付款取消」 |
+| 8 | 請款後部分退款 | PASS | 待驗證 | 最快 2026-12-17；使用 `NGD17974092321132683`（NT$450） |
+| 9 | 對帳 | PASS | **PASS** | 當時 4 筆，收款 1,920、退款 510，與各筆交易相符；撥款資料待請款後確認 |
+| 10 | 兩台裝置付同一訂單 | PASS | **PASS** | `NGD17974092321132683`。第二台顯示 `MPG02005`，只有一筆收款 |
+| 11 | 兩組編號都付款 | PASS | 未驗證 | 預設沿用編號，正常流程不會發生 |
+| 12 | 逾期取消後才收到通知 | PASS | 未驗證 | |
 | 13 | 查詢遭鎖定 | PASS | 不執行 | 會停用測試商店查詢 4 小時 |
-| 14 | 退款中斷 | PASS | BLOCKED | |
-| 15 | 付款期間重啟 API | 部分 | BLOCKED | 以中斷後的資料狀態模擬 |
+| 14 | 退款中斷 | PASS | 未驗證 | |
+| 15 | 付款期間重啟 API | 部分 | 未驗證 | 以中斷後的資料狀態模擬 |
 | 16 | 多個程序同時查詢 | PASS | 不需要 | 3 個程序共 120 次要求，只送出 10 次 |
+| 17 | ATM 逾期自動取消 | PASS | 待驗證 | 最快 2026-12-18；`NGD17974099486665474` |
+| 18 | 信用卡棄單自動取消 | PASS | **PASS** | `NGD17974099347078565`。保留期限 17:02，17:05 查詢確認沒有交易，17:10 前取消並補回庫存 |
+
+### 通知與安全（2026-12-16，對 staging API 實際送出）
+| 項目 | 結果 |
+|---|---|
+| 同一則真實通知並行重送 5 次 | PASS：回 200，不重複入帳 |
+| 退款後重送舊的付款通知 | PASS：維持已退款 |
+| 已入帳後才收到舊的取號內容 | PASS：維持已付款 |
+| 簽章錯誤、內容遭竄改、以其他金鑰偽造、沒有內容 | PASS：全部回 400 |
+| 偽造 ReturnURL／CustomerURL | PASS：只導回訂單列表 |
+| 已付款、已取號時要求重新付款 | PASS：拒絕 |
+| 金額不符、編號不符 | 僅模擬：需要金鑰才能產生有效簽章 |
+| 查詢逾時 | 僅模擬 |
+| 休眠中的主機收到通知 | PASS：閒置 20 分鐘後約 29 秒喚醒並回 200（以重送真實通知測試，不是藍新主動送出）；正式 API 不可使用會休眠的方案 |
+
+### 環境隔離（2026-12-16，Chrome 網路紀錄）
+- 前台只呼叫 staging API，對正式 API 的請求為 0；staging API 中斷時顯示錯誤，不會改連其他主機。
+- 付款表單只送往 `ccore.newebpay.com`，使用測試商店代號。
+- 登入狀態以 Authorization 標頭傳送，不使用 Cookie，因此沒有 CSRF 風險。
+- Vercel 既有環境變數與 Production 部署不變。
+
+### 驗收時發現並修正
+| 問題 | 影響 | 修正 |
+|---|---|---|
+| 全額退款後仍可標記出貨 | 正式環境也會發生：可能退款後又寄出商品 | `a3dc94f`；物流作業重試的同類缺口由 `release/sec-cloudflare` 修正 |
+| 沙箱 ATM 帳號為 `TestAccount12345`，含英文字母 | 僅沙箱：看不到繳費資訊 | `d156e8a`，正式環境仍只接受數字 |
+
+### 已知限制
+- 預覽站無法使用 Google 登入：該網址未加入 Google 的允許來源。
+- 預覽站需登入 Vercel，從藍新返回時可能出現 Vercel 登入頁；正式站沒有這項保護。
 
 驗收結束後，暫停 Render staging 服務，保留資料庫與紀錄。

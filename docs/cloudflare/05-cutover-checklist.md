@@ -20,7 +20,7 @@
 
 - [ ] 以 Cloudflare Access 保護測試子網域，接測試 API 與 Neon 測試分支
 - [ ] 測試 API 的 `WEB_BASE_URL` 只放測試網域一個值
-- [ ] 補測 BLOCKED 項目：Google 登入、藍新沙箱刷卡與 ATM（付款、返回、通知、退款）、綠界物流、測試 R2、Resend
+- [ ] 補測 BLOCKED 項目：Google 登入、以整合版本複測藍新沙箱刷卡、ATM 與退款、綠界物流、測試 R2、Resend
 - [ ] 以正式 zone 量 TTFB，比較有無 `placement`
 - [ ] 確認 zone 沒有會快取 HTML 的 Cache Rules、Page Rules，也沒開 Workers Caching
 
