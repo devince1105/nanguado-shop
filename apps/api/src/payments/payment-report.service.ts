@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { getDb, orders, paymentAttempts, refunds } from "@repo/db";
 import { and, count, desc, eq, gte, inArray, isNotNull, lt, ne, or, sql, type SQL } from "drizzle-orm";
 import { paging } from "../common/validation";
+import { NewebpayProvider } from "./newebpay.provider";
 import { methodInfo } from "./payment-methods";
 
 export const PAYMENT_VIEWS = ["paid", "attention", "capture", "refund", "unpaid", "all"] as const;
@@ -32,6 +33,8 @@ const FILTERS: Record<PaymentViewName, SQL | undefined> = {
 /** 付款對帳：收款、請款、撥款、退款分開呈現，與訂單出貨狀態無關 */
 @Injectable()
 export class PaymentReportService {
+  constructor(private readonly newebpay: NewebpayProvider) {}
+
   async list(query: { view?: string; page?: number }) {
     const { page, limit } = paging(query.page, undefined, 30, 30);
     const view = PAYMENT_VIEWS.find((v) => v === query.view) ?? "paid";
@@ -98,6 +101,6 @@ export class PaymentReportService {
       .groupBy(a.provider, a.mode)
       .orderBy(a.provider);
     const [{ attention }] = await getDb().select({ attention: count() }).from(a).innerJoin(orders, eq(orders.id, a.orderId)).where(and(ne(a.provider, "cod"), FILTERS.attention));
-    return { month, providers, attention };
+    return { month, providers, attention, query: await this.newebpay.queryHealth() };
   }
 }

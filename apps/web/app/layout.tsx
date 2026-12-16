@@ -21,6 +21,11 @@ export default function RootLayout({
   return (
     <html lang="zh-Hant-TW" suppressHydrationWarning>
       <body className="flex min-h-screen flex-col">
+        {process.env.SITE_ENV === "staging" && (
+          <p role="status" className="bg-amber-400 px-4 py-1.5 text-center text-sm font-semibold text-neutral-900">
+            測試環境：不會真實扣款或出貨，請勿輸入真實卡號
+          </p>
+        )}
         {children}
         <MfaDialog />
         <Toaster />

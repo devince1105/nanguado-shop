@@ -4,7 +4,7 @@ import { RateLimitService, type Limit } from "../auth/rate-limit.service";
 import { APP_CONFIG, type AppConfig } from "../config/app-config";
 import { buildQuery, checkCode, checkValue, decryptTradeInfo, encryptTradeInfo, safeEqual, tradeSha, type NewebpayKeys } from "./newebpay-crypto";
 import { methodInfo, type PaymentMethod } from "./payment-methods";
-import { parseAmount, parseTaipeiTime, TradeUnknownError, type CheckoutForm, type PaymentProvider, type RefundOutcome, type TradeResult } from "./payment.types";
+import { parseAmount, parseTaipeiTime, TradeDeferredError, TradeUnknownError, type CheckoutForm, type PaymentProvider, type RefundOutcome, type TradeResult } from "./payment.types";
 
 type Fields = Record<string, unknown>;
 type Reply = { status: string; message: string; result: Fields };
@@ -18,6 +18,10 @@ const DEFINITE_FAILURES = new Set(
     "TRA10033 TRA10035 TRA10036 TRA10037 TRA10038 TRA10039 TRA10046 TRA10047 TRA10048 TRA10050 TRA10054 TRA10058 TRA10070 TRA10077 " +
     "TRA10095 TRA10675 TRA10702 TRA11002 TRA20002 TRA20011 TRA20028 TRA40014").split(" "),
 );
+
+/** 同一商店已有相同訂單編號：另一個付款頁先送出了，不代表付款失敗 */
+const DUPLICATE_ORDER = "MPG03008";
+const METHOD_BY_TYPE: Record<string, PaymentMethod> = { CREDIT: "credit", VACC: "atm", CVS: "cvs_code", BARCODE: "barcode", LINEPAY: "linepay" };
 
 const text = (v: unknown) => (v === undefined || v === null ? "" : String(v));
 const timestamp = () => String(Math.floor(Date.now() / 1000));
@@ -42,8 +46,11 @@ export function parseReply(body: string): Reply | null {
   return Status ? { status: Status, message: text(Message), result } : null;
 }
 
-/** 取號結果；CustomerURL 的欄位與查詢回應的 PayInfo 格式不同 */
-function parseInstructions(r: Fields): PaymentInstructions | undefined {
+/**
+ * 取號結果；CustomerURL 的欄位與查詢回應的 PayInfo 格式不同。
+ * 沙箱的 ATM 帳號是含英文字母的假帳號（例：TestAccount12345），正式環境只接受數字。
+ */
+function parseInstructions(r: Fields, sandbox: boolean): PaymentInstructions | undefined {
   const [date, time] = text(r.ExpireDate).split(" ");
   const expiresAt = parseTaipeiTime(`${date} ${time ?? (text(r.ExpireTime) || "23:59:59")}`);
   if (!expiresAt) return undefined;
@@ -51,9 +58,9 @@ function parseInstructions(r: Fields): PaymentInstructions | undefined {
   const type = text(r.PaymentType);
   const info = text(r.PayInfo);
   if (type === "VACC") {
-    const queried = info.match(/^\((\d{3})\)(\d{6,20})$/);
+    const queried = info.match(/^\((\d{3})\)(\w+)$/);
     const [bankCode, account] = queried ? [queried[1], queried[2]] : [text(r.BankCode), text(r.CodeNo)];
-    return /^\d{3}$/.test(bankCode) && /^\d{6,20}$/.test(account) ? { ...base, bankCode, account } : undefined;
+    return /^\d{3}$/.test(bankCode) && (sandbox ? /^[0-9A-Z]{6,30}$/i : /^\d{6,20}$/).test(account) ? { ...base, bankCode, account } : undefined;
   }
   if (type === "CVS") {
     const code = info || text(r.CodeNo);
@@ -90,6 +97,9 @@ export class NewebpayProvider implements PaymentProvider {
   }
   get merchantId() {
     return this.enabled ? this.cfg.merchantId : null;
+  }
+  get reusesTradeNo() {
+    return this.enabled && this.cfg.reuseOrderNo;
   }
   get methods(): PaymentMethod[] {
     return this.enabled ? this.cfg.methods : [];
@@ -153,12 +163,14 @@ export class NewebpayProvider implements PaymentProvider {
       merchantTradeNo: text(r.MerchantOrderNo),
       amount: parseAmount(r.Amt),
       currency: "TWD",
-      state: !ok ? "failed" : paid ? "paid" : "pending",
+      state: ok ? (paid ? "paid" : "pending") : reply.status === DUPLICATE_ORDER ? "pending" : "failed",
+      duplicateOrderNo: reply.status === DUPLICATE_ORDER || undefined,
       simulated: reply.message.includes("模擬"),
       providerTradeNo: text(r.TradeNo) || undefined,
       paymentType: text(r.PaymentType).slice(0, 50) || undefined,
+      method: METHOD_BY_TYPE[text(r.PaymentType)],
       paidAt: paid ? parseTaipeiTime(r.PayTime) : undefined,
-      instructions: ok && !paid ? parseInstructions(r) : undefined,
+      instructions: ok && !paid ? parseInstructions(r, cfg.mode === "sandbox") : undefined,
       code: reply.status.slice(0, 20),
     };
   }
@@ -186,13 +198,24 @@ export class NewebpayProvider implements PaymentProvider {
     return { name: "newebpay-lock", subject: this.cfg.merchantId, max: 1, windowSec: 4 * 3600 };
   }
 
+  /** 供後台與警示使用的查詢狀態 */
+  async queryHealth() {
+    if (!this.enabled) return null;
+    const [lock, unknown] = await Promise.all([this.limits.peek(this.queryLock), this.limits.peek(this.missBudget)]);
+    const { max } = this.missBudget;
+    return { lockedUntil: lock?.resetAt.toISOString() ?? null, unknownUsed: Math.min(unknown?.count ?? 0, max), unknownMax: max, unknownResetAt: unknown?.resetAt.toISOString() ?? null };
+  }
+
   async queryTrade(attempt: PaymentAttempt): Promise<TradeResult> {
     const cfg = this.cfg;
+    const known = Boolean(attempt.providerTradeNo || attempt.instructions || ["paid", "exception"].includes(attempt.status));
     try {
       await this.limits.assertAvailable(this.queryLock);
-      await this.limits.assertAvailable(this.missBudget);
+      // 確定存在的交易不受查無額度限制，退款與入帳查詢不會被其他客人的棄單影響
+      // 送出前先占用額度：多個執行個體同時查詢也不會超過上限
+      if (!known) await this.limits.consume(this.missBudget);
     } catch {
-      throw new TradeUnknownError("藍新查詢次數已達上限，稍後再試");
+      throw new TradeDeferredError("藍新查詢次數已達上限，稍後再試");
     }
     const trade = { MerchantID: cfg.merchantId, MerchantOrderNo: attempt.merchantTradeNo, Amt: String(attempt.amount) };
     let reply: Reply;
@@ -202,7 +225,7 @@ export class NewebpayProvider implements PaymentProvider {
       throw new TradeUnknownError(`藍新查詢失敗：${(err as Error).message}`);
     }
     if (reply.status === "TRA10021") {
-      await this.limits.consume(this.missBudget).catch(() => undefined);
+      if (known) await this.limits.consume(this.missBudget).catch(() => undefined);
       return { merchantId: cfg.merchantId, merchantTradeNo: attempt.merchantTradeNo, amount: 0, currency: "TWD", state: "not_found", simulated: false, code: reply.status };
     }
     if (reply.status === "TRA10071") await this.limits.consume(this.queryLock).catch(() => undefined);
@@ -216,6 +239,11 @@ export class NewebpayProvider implements PaymentProvider {
     const status = text(r.TradeStatus);
     const state = states[status];
     if (!state) throw new TradeUnknownError(`藍新回傳未知狀態 ${status.slice(0, 20)}`);
+    const instructions = state === "pending" ? parseInstructions(r, cfg.mode === "sandbox") : undefined;
+    // 已取號但內容無法解讀：帳號可能仍可繳費，不可視為未付款
+    if (state === "pending" && methodInfo(METHOD_BY_TYPE[text(r.PaymentType)] ?? attempt.method).deferred && !instructions && (text(r.PayInfo) || /^[1-9]/.test(text(r.ExpireDate)))) {
+      throw new TradeUnknownError("藍新繳費資訊格式不符");
+    }
     return {
       merchantId: text(r.MerchantID),
       merchantTradeNo: text(r.MerchantOrderNo),
@@ -225,8 +253,9 @@ export class NewebpayProvider implements PaymentProvider {
       simulated: false,
       providerTradeNo: text(r.TradeNo) || undefined,
       paymentType: text(r.PaymentType).slice(0, 50) || undefined,
+      method: METHOD_BY_TYPE[text(r.PaymentType)],
       paidAt: state === "paid" ? parseTaipeiTime(r.PayTime) : undefined,
-      instructions: state === "pending" ? parseInstructions(r) : undefined,
+      instructions,
       settlement: ["paid", "refunded"].includes(state) || status === "3" ? this.settlement(r, status) : undefined,
       code: status,
     };
@@ -293,7 +322,8 @@ export class NewebpayProvider implements PaymentProvider {
 
   private async act(path: string, attempt: PaymentAttempt, amount: number, extra: Record<string, string>, accepted: "succeeded" | "submitted"): Promise<RefundOutcome> {
     const cfg = this.cfg;
-    const byTradeNo = Boolean(attempt.providerTradeNo);
+    // 取消授權的兩種編號只能擇一；請退款則兩種皆為必填欄位
+    const byTradeNo = Boolean(attempt.providerTradeNo) && !path.endsWith("/Cancel");
     const data = encryptTradeInfo(
       buildQuery({
         RespondType: "JSON",

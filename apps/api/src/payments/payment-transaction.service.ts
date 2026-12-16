@@ -1,12 +1,12 @@
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, type OnModuleDestroy, type OnModuleInit, ServiceUnavailableException } from "@nestjs/common";
 import { getDb, orders, paymentAttempts, paymentEvents, type DbOrTx, type Order, type OrderItem, type PaymentAttempt, type Tx } from "@repo/db";
-import { and, eq, gt, inArray, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { APP_CONFIG, type AppConfig } from "../config/app-config";
 import { InventoryService } from "../inventory/inventory.service";
 import { OrderJobsService } from "./order-jobs.service";
 import { PaymentRouter } from "./payment-router";
 import { methodInfo, type PaymentMethod } from "./payment-methods";
-import { TradeUnknownError, type CheckoutForm, type PaymentProvider, type ReviewReason, type TradeResult } from "./payment.types";
+import { TradeDeferredError, TradeUnknownError, type CheckoutForm, type PaymentProvider, type ReviewReason, type TradeResult } from "./payment.types";
 import { generateMerchantTradeNo } from "./trade-no";
 
 /** customer / return 由瀏覽器送達，永遠不能改變付款結果 */
@@ -14,6 +14,8 @@ type Source = "callback" | "query" | "customer" | "return";
 export type Outcome =
   | "paid"
   | "duplicate"
+  | "duplicate_order_no"
+  | "second_charge"
   | "failed"
   | "pending"
   /** 供應商確認查無交易，且付款頁已失效 */
@@ -27,6 +29,9 @@ export type Outcome =
 
 /** 可確定這次付款沒有收到錢 */
 export const UNPAID_OUTCOMES: Outcome[] = ["pending", "failed", "expired"];
+
+/** 同一訂單最多同時開啟的未送出付款頁 */
+const MAX_OPEN_PAGES = 3;
 
 const isUniqueViolation = (err: unknown) => {
   for (let e = err as { code?: string; cause?: unknown } | undefined; e; e = e.cause as typeof e) if (e.code === "23505") return true;
@@ -88,7 +93,7 @@ export class PaymentTransactionService implements OnModuleInit, OnModuleDestroy 
     const provider = this.router.forNewPayment();
     const [attempt] = await db
       .insert(paymentAttempts)
-      .values({ orderId: order.id, merchantTradeNo, provider: provider.code, method, mode: provider.mode, merchantId: provider.merchantId, amount: order.totalAmount })
+      .values({ orderId: order.id, merchantTradeNo, provider: provider.code, method, mode: provider.mode, merchantId: provider.merchantId, amount: order.totalAmount, createdAt: new Date() })
       .returning();
     return attempt;
   }
@@ -110,13 +115,25 @@ export class PaymentTransactionService implements OnModuleInit, OnModuleDestroy 
     this.assertAvailable(method);
     const db = getDb();
     const previous = await db.query.paymentAttempts.findMany({ where: eq(paymentAttempts.orderId, orderId) });
-    for (const attempt of previous.filter((a) => ["created", "failed"].includes(a.status))) {
+    // 尚未送出的付款頁每次都要查詢且會用掉查無交易的額度，因此限制同時開啟的數量
+    const provider = this.router.forNewPayment();
+    const open = previous.filter((a) => this.unsent(provider, a));
+    // 沿用同一組編號時，供應商只會讓其中一頁付款成功，因此不需先查詢
+    const latest = open.length === 1 ? open[0] : undefined;
+    const reuse = provider.reusesTradeNo && latest && !(await this.hasReturned(latest.id)) ? latest : null;
+    if (!reuse && open.length >= MAX_OPEN_PAGES) throw new ConflictException("已開啟多次付款頁，請於原付款頁完成付款，或約 20 分鐘後再試");
+    for (const attempt of previous.filter((a) => a !== reuse && ["created", "failed"].includes(a.status))) {
       let outcome: Outcome;
       try {
         outcome = await this.reconcile(attempt);
       } catch (err) {
         if (!(err instanceof TradeUnknownError)) throw err;
         throw new ConflictException("前一次付款結果確認中，請稍後再試，以免重複扣款");
+      }
+      // 這組編號已送出但還沒有結果：原付款頁仍可能完成付款，不可換新編號
+      const lifetime = provider.checkoutLifetimeMs ?? 0;
+      if (provider.reusesTradeNo && attempt.provider === provider.code && attempt.status === "created" && !attempt.payableUntil && outcome === "pending" && Date.now() - attempt.createdAt.getTime() < lifetime) {
+        throw new ConflictException("前一次付款仍在處理中，請於原付款頁完成付款，或約 20 分鐘後再試");
       }
       if (!UNPAID_OUTCOMES.includes(outcome)) throw new ConflictException("已收到此訂單的付款，請重新整理訂單狀態");
     }
@@ -126,22 +143,53 @@ export class PaymentTransactionService implements OnModuleInit, OnModuleDestroy 
         throw new ConflictException("只有待付款的訂單才能重新付款");
       }
       // 帳號仍可繳費時不可再建立付款，否則客人可能兩筆都付
-      const [payable] = await tx
-        .select({ id: paymentAttempts.id })
-        .from(paymentAttempts)
-        .where(and(eq(paymentAttempts.orderId, orderId), eq(paymentAttempts.status, "created"), gt(paymentAttempts.payableUntil, new Date())))
-        .limit(1);
-      if (payable) throw new ConflictException("已取得繳費資訊且仍在期限內，請依訂單頁的資訊完成繳費");
+      const current = await tx.select().from(paymentAttempts).where(eq(paymentAttempts.orderId, orderId));
+      for (const a of current.filter((c) => c.status === "created" && c.payableUntil)) {
+        const until = a.payableUntil!.getTime();
+        if (until > Date.now()) throw new ConflictException("已取得繳費資訊且仍在期限內，請依訂單頁的資訊完成繳費");
+        if (until + methodInfo(a.method).bufferMinutes * 60_000 > Date.now()) throw new ConflictException("繳費期限剛過，正在確認是否已入帳，請稍後再試");
+      }
+      // 查詢期間另一個分頁已建立付款
+      if (current.length !== previous.length) throw new ConflictException("此訂單已在其他頁面開始付款，請重新整理");
       const hold = order.stockHoldExpiresAt;
       if (hold && hold.getTime() <= Date.now()) throw new ConflictException("付款時間已過，請重新下單");
       // 重新付款可延長保留時間，但次數有限，避免無限期占用庫存
       const extended = hold && previous.length < 3 ? this.holdUntil() : null;
+      const latestHold = new Date(order.createdAt.getTime() + 3 * this.config.orderLimits.stockHoldMinutes * 60_000);
+      const candidate = extended && extended > latestHold ? latestHold : extended;
+      const keep = candidate && hold && candidate > hold ? candidate : hold;
+      if (reuse) return this.reopen(tx, provider, order, reuse.id, method, keep);
       const merchantTradeNo = generateMerchantTradeNo();
       const attempt = await this.createAttempt(tx, order, merchantTradeNo, method);
-      const [updated] = await tx.update(orders).set({ merchantTradeNo, stockHoldExpiresAt: extended ?? hold, updatedAt: new Date() }).where(eq(orders.id, order.id)).returning();
+      const [updated] = await tx.update(orders).set({ merchantTradeNo, stockHoldExpiresAt: keep, updatedAt: new Date() }).where(eq(orders.id, order.id)).returning();
       const items = await tx.query.orderItems.findMany({ where: (i, { eq }) => eq(i.orderId, order.id) });
       return this.checkoutForm(updated, items, attempt);
     });
+  }
+
+  /** 付款頁尚未送出：仍在有效時間內，且供應商沒有回報過這筆交易 */
+  private unsent(provider: PaymentProvider, a: PaymentAttempt) {
+    const lifetime = provider.checkoutLifetimeMs;
+    return a.provider === provider.code && a.status === "created" && !a.providerTradeNo && !a.instructions && lifetime !== null && Date.now() - a.createdAt.getTime() < lifetime;
+  }
+
+  /** 以同一組編號重新開啟付款頁；需已鎖定訂單 */
+  private async reopen(tx: Tx, provider: PaymentProvider, order: Order, attemptId: string, method: PaymentMethod, hold: Date | null): Promise<CheckoutForm> {
+    this.assertAvailable(method, order.totalAmount);
+    const [attempt] = await tx.select().from(paymentAttempts).where(eq(paymentAttempts.id, attemptId)).for("update");
+    const same = attempt.mode === provider.mode && attempt.merchantId === provider.merchantId && attempt.amount === order.totalAmount;
+    if (!same || !this.unsent(provider, attempt) || attempt.merchantTradeNo !== order.merchantTradeNo) {
+      throw new ConflictException("付款狀態已更新，請重新整理訂單");
+    }
+    const [reopened] = await tx
+      .update(paymentAttempts)
+      .set({ method, createdAt: new Date(), checkCount: 0, lastCheckedAt: null })
+      .where(eq(paymentAttempts.id, attempt.id))
+      .returning();
+    const [updated] = await tx.update(orders).set({ stockHoldExpiresAt: hold, updatedAt: new Date() }).where(eq(orders.id, order.id)).returning();
+    await tx.insert(paymentEvents).values({ provider: provider.code, attemptId: attempt.id, source: "repay", outcome: "reopened", summary: { from: attempt.method, to: method } });
+    const items = await tx.query.orderItems.findMany({ where: (i, { eq }) => eq(i.orderId, order.id) });
+    return this.checkoutForm(updated, items, reopened);
   }
 
   // ---------- 通知 / 查詢 ----------
@@ -173,9 +221,9 @@ export class PaymentTransactionService implements OnModuleInit, OnModuleDestroy 
     return attempt?.orderId ?? null;
   }
 
-  /** 客人是否已從付款頁返回（代表供應商確實有這筆交易） */
+  /** 客人已從付款頁返回，或供應商回報編號重複（代表供應商確實有這筆交易） */
   async hasReturned(attemptId: string): Promise<boolean> {
-    const event = await getDb().query.paymentEvents.findFirst({ where: and(eq(paymentEvents.attemptId, attemptId), inArray(paymentEvents.source, ["return", "customer"])) });
+    const event = await getDb().query.paymentEvents.findFirst({ where: and(eq(paymentEvents.attemptId, attemptId), or(inArray(paymentEvents.source, ["return", "customer"]), eq(paymentEvents.outcome, "duplicate_order_no"))) });
     return Boolean(event);
   }
 
@@ -190,23 +238,42 @@ export class PaymentTransactionService implements OnModuleInit, OnModuleDestroy 
     if (attempt.lastCheckedAt && Date.now() - attempt.lastCheckedAt.getTime() < 20_000) return;
     if (provider.checkoutLifetimeMs !== null && !attempt.instructions && !(await this.hasReturned(attempt.id))) return;
     try {
-      await this.reconcile(attempt);
+      await this.reconcile(attempt, 20);
     } catch (err) {
       if (!(err instanceof TradeUnknownError)) throw err;
     }
   }
 
-  /** 以原供應商查詢並套用結果；結果不明時丟出 TradeUnknownError */
-  async reconcile(attempt: PaymentAttempt): Promise<Outcome> {
+  /**
+   * 以原供應商查詢並套用結果；結果不明時丟出 TradeUnknownError。
+   * minIntervalSec：距上次查詢不足此秒數時不再查，避免多個執行個體或分頁重複查同一筆。
+   */
+  async reconcile(attempt: PaymentAttempt, minIntervalSec = 0): Promise<Outcome> {
     const provider = this.router.byCode(attempt.provider);
     if (!provider?.enabled || (attempt.mode && attempt.mode !== provider.mode)) {
       throw new TradeUnknownError(`原付款供應商 ${attempt.provider} 目前無法查詢`);
     }
-    await getDb()
+    const claimed = await getDb()
       .update(paymentAttempts)
       .set({ checkCount: sql`${paymentAttempts.checkCount} + 1`, lastCheckedAt: new Date() })
-      .where(eq(paymentAttempts.id, attempt.id));
-    const trade = await provider.queryTrade(attempt);
+      .where(
+        and(
+          eq(paymentAttempts.id, attempt.id),
+          minIntervalSec ? or(isNull(paymentAttempts.lastCheckedAt), lt(paymentAttempts.lastCheckedAt, new Date(Date.now() - minIntervalSec * 1000))) : undefined,
+        ),
+      )
+      .returning({ id: paymentAttempts.id });
+    if (!claimed.length) throw new TradeDeferredError("剛查詢過，稍後再查");
+    let trade: TradeResult;
+    try {
+      trade = await provider.queryTrade(attempt);
+    } catch (err) {
+      // 沒有真的送出查詢，不計入次數
+      if (err instanceof TradeDeferredError) {
+        await getDb().update(paymentAttempts).set({ checkCount: sql`greatest(${paymentAttempts.checkCount} - 1, 0)` }).where(eq(paymentAttempts.id, attempt.id));
+      }
+      throw err;
+    }
     if (trade.merchantTradeNo !== attempt.merchantTradeNo) throw new TradeUnknownError("查詢回應的訂單編號不符");
     if (trade.state === "refunded" && !["paid", "exception"].includes(attempt.status)) {
       throw new TradeUnknownError("供應商顯示此交易已退款，但系統沒有收款紀錄");
@@ -228,7 +295,7 @@ export class PaymentTransactionService implements OnModuleInit, OnModuleDestroy 
       limit: 20,
     });
     for (const attempt of due) {
-      await this.reconcile(attempt).catch((err) => this.logger.warn(`對帳 ${attempt.merchantTradeNo}：${(err as Error).message}`));
+      await this.reconcile(attempt, 60).catch((err) => this.logger.warn(`對帳 ${attempt.merchantTradeNo}：${(err as Error).message}`));
     }
   }
 
@@ -288,6 +355,12 @@ export class PaymentTransactionService implements OnModuleInit, OnModuleDestroy 
     ) {
       return finish("rejected_binding");
     }
+    // 另一頁已使用這組編號：只說明這一頁沒有成立，不影響原本的付款
+    if (trade.duplicateOrderNo) return finish("duplicate_order_no");
+    // 供應商確實有這筆交易：記下序號，之後查詢不受查無額度限制
+    if (trade.providerTradeNo && !attempt.providerTradeNo && provider.checkoutLifetimeMs !== null) {
+      await tx.update(paymentAttempts).set({ providerTradeNo: trade.providerTradeNo }).where(eq(paymentAttempts.id, attempt.id));
+    }
     if (source === "customer" || source === "return") {
       if (source === "customer" && trade.state === "pending") await this.saveInstructions(tx, order, attempt, trade);
       return finish("pending");
@@ -296,6 +369,14 @@ export class PaymentTransactionService implements OnModuleInit, OnModuleDestroy 
     if (trade.simulated && provider.mode === "production") return finish("rejected_simulated");
     if (trade.settlement) await tx.update(paymentAttempts).set({ settlement: trade.settlement }).where(eq(paymentAttempts.id, attempt.id));
     // 已收款交易的例行查詢只更新請退款狀態，不逐次留下事件
+    if (attempt.status === "paid" && trade.state === "paid" && trade.providerTradeNo && attempt.providerTradeNo && trade.providerTradeNo !== attempt.providerTradeNo) {
+      // 同一組編號出現第二筆收款：沒有對應的付款紀錄可退款，須到供應商後台處理。每筆只標記一次
+      const known = await tx.query.paymentEvents.findFirst({
+        where: and(eq(paymentEvents.attemptId, attempt.id), eq(paymentEvents.outcome, "second_charge"), sql`${paymentEvents.summary}->>'tradeNo' = ${trade.providerTradeNo}`),
+      });
+      if (known) return "duplicate";
+      return finish("second_charge", true);
+    }
     if (attempt.status === "paid") return source === "query" ? "duplicate" : finish("duplicate");
 
     if (trade.state !== "paid") {
@@ -313,7 +394,7 @@ export class PaymentTransactionService implements OnModuleInit, OnModuleDestroy 
       return finish(failed ? "failed" : "pending");
     }
 
-    const paid = { providerTradeNo: trade.providerTradeNo ?? null, paymentType: trade.paymentType?.slice(0, 50) ?? null, paidAt: trade.paidAt ?? new Date() };
+    const paid = { method: this.actualMethod(attempt, trade), providerTradeNo: trade.providerTradeNo ?? null, paymentType: trade.paymentType?.slice(0, 50) ?? null, paidAt: trade.paidAt ?? new Date() };
     if (trade.currency !== attempt.currency || trade.amount !== (attempt.amount ?? order.totalAmount)) {
       await tx.update(paymentAttempts).set({ ...paid, status: "exception" }).where(eq(paymentAttempts.id, attempt.id));
       return finish("amount_mismatch", true);
@@ -335,16 +416,23 @@ export class PaymentTransactionService implements OnModuleInit, OnModuleDestroy 
     return complete ? finish("paid") : finish("oversold", true);
   }
 
+  /** 沿用編號時，客人可能在舊付款頁以先前選的方式付款；錢包付款回報為信用卡，維持原選擇 */
+  private actualMethod(attempt: PaymentAttempt, trade: TradeResult): string | null {
+    if (!trade.method || (trade.method === "credit" && methodInfo(attempt.method).cardRefund)) return attempt.method;
+    return trade.method;
+  }
+
   /** 儲存繳費帳號，並把庫存保留延長到繳費期限之後 */
   private async saveInstructions(tx: Tx, order: Order, attempt: PaymentAttempt, trade: TradeResult) {
     const info = trade.instructions;
     if (!info || attempt.status !== "created" || trade.amount !== attempt.amount) return;
     const payableUntil = new Date(info.expiresAt);
+    const method = this.actualMethod(attempt, trade);
     await tx
       .update(paymentAttempts)
-      .set({ instructions: info, payableUntil, providerTradeNo: trade.providerTradeNo ?? attempt.providerTradeNo })
+      .set({ method, instructions: info, payableUntil, providerTradeNo: trade.providerTradeNo ?? attempt.providerTradeNo })
       .where(eq(paymentAttempts.id, attempt.id));
-    const hold = new Date(payableUntil.getTime() + methodInfo(attempt.method).bufferMinutes * 60_000);
+    const hold = new Date(payableUntil.getTime() + methodInfo(method).bufferMinutes * 60_000);
     if (order.status === "pending" && order.stockHoldExpiresAt && order.stockHoldExpiresAt < hold) {
       await tx.update(orders).set({ stockHoldExpiresAt: hold, updatedAt: new Date() }).where(eq(orders.id, order.id));
     }

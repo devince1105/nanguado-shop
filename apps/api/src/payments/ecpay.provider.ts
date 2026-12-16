@@ -12,6 +12,7 @@ export class EcpayProvider implements PaymentProvider {
   readonly code = "ecpay";
   readonly ack = { ok: "1|OK", rejected: "0|Rejected" };
   readonly checkoutLifetimeMs = null;
+  readonly reusesTradeNo = false;
 
   constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {}
 

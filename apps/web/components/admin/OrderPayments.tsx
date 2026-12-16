@@ -20,6 +20,7 @@ const REVIEW: Record<string, string> = {
   amount_mismatch: "付款金額與訂單不符，請至金流商後台核對",
   oversold: "已付款但庫存不足，請補貨或退款；物流需人工處理",
   duplicate_payment: "同一訂單重複付款，請退款",
+  second_charge: "同一組訂單編號收到兩筆款項，請至金流商後台依下方交易序號退款，勿使用本頁退款",
   payment_unknown: "逾期但無法確認是否已付款，請至金流後台查詢",
   paid_after_cancel: "訂單取消後才收到付款，請退款",
   unexpected_payment: "訂單狀態與付款不符，請人工核對",
@@ -92,6 +93,9 @@ export function OrderPayments({ order, token, onChanged }: { order: Order; token
       {detail && (
         <div>
           <h4 className="text-xs font-bold tracking-wider text-neutral-400">付款紀錄</h4>
+          {detail.events.filter((e) => e.outcome === "second_charge").map((e) => (
+            <p key={e.id} className="mt-2 text-red-800">多收的款項，交易序號：{String(e.summary?.tradeNo ?? "—")}</p>
+          ))}
           <ul className="mt-2 space-y-1.5">
             {detail.attempts.map((a) => (
               <li key={a.id} className="flex flex-wrap items-center gap-2 text-neutral-700">

@@ -17,6 +17,7 @@
 | SEC-8 | 管理員兩步驟驗證、敏感操作重新驗證、操作紀錄、復原流程（[說明](admin-security.md)） | `0003` |
 | SEC-9 | 端對端測試、[上線驗收表](launch-gate.md)；缺少寄件人資料時停用超商取貨 | 無 |
 | SEC-10 | 下單保留庫存與逾期取消、貨到付款規則、紀錄保存期限（[ADR 0003](../adr/0003-inventory-and-cod-policy.md)） | `0004`（只新增欄位） |
+| 藍新金流 | 信用卡與 ATM、對帳、退款；預設關閉（[ADR 0004](../adr/0004-newebpay.md)、[操作手冊](../newebpay-runbook.md)） | `0005`（新增欄位、放寬狀態檢查） |
 
 ## 資料庫遷移流程
 `drizzle-kit push` 已停用，改用 `packages/db/migrations/*.sql`：

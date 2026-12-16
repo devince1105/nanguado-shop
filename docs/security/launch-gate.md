@@ -1,6 +1,6 @@
 # 上線驗收表
 
-更新：2026-12-15　結論：**尚不具備正式營運條件**（有 BLOCKED 項目）
+更新：2026-12-16　結論：**尚不具備正式營運條件**（有 BLOCKED 項目）
 
 狀態：PASS＝已驗證；BLOCKED＝需要 owner 或外部條件；FAIL＝未通過；NOT APPLICABLE＝不適用。
 PASS 指程式在測試環境通過，不代表已部署到正式站。
@@ -9,8 +9,8 @@ PASS 指程式在測試環境通過，不代表已部署到正式站。
 | 項目 | 狀態 | 依據 |
 |---|---|---|
 | 型別檢查、ESLint、正式版建置 | PASS | CI `verify` |
-| 單元與整合測試 | PASS | 218 項（API 200、前台 18），使用真實 PostgreSQL |
-| 端對端測試 | PASS | 23 項，真實 Chrome：大量瀏覽、購物、選門市、付款通知、貨到付款、後台兩步驟驗證 |
+| 單元與整合測試 | PASS | 291 項（API 272、前台 19），使用真實 PostgreSQL |
+| 端對端測試 | PASS | 27 項，真實 Chrome：大量瀏覽、購物、選門市、付款通知、貨到付款、後台兩步驟驗證 |
 | 登入、Session 撤銷、帳號復原 | PASS | `auth.test.ts` |
 | 權限：會員看不到他人資料、後台路由全數受保護 | PASS | `validation.test.ts` 自動比對所有後台路由 |
 | 付款通知：偽造簽章、竄改金額、重送 | PASS | `payments.test.ts`、`checkout.spec.ts` |
@@ -32,8 +32,10 @@ PASS 指程式在測試環境通過，不代表已部署到正式站。
 | 綠界沙箱：建立物流單 | BLOCKED | 同上；Cloudflare 評估時以舊版程式驗證過 |
 | 正式綠界金流、物流 | BLOCKED | 需要正式商店金鑰與小額實測 |
 | 電子發票 | NOT APPLICABLE | 目前停用；啟用前須另行驗收 |
-| 藍新金流：信用卡、ATM、查詢、退款 | PASS | 依官方手冊 NDNF-1.2.6 實作；官方向量與模擬測試見 `newebpay.test.ts` |
-| 藍新沙箱：實際刷卡與 ATM 取號 | BLOCKED | 需要 owner 在 staging 設定沙箱商店金鑰 |
+| 藍新金流：信用卡、ATM、查詢、退款 | PASS | 依官方手冊 NDNF-1.2.6 實作；官方向量與模擬測試見 `newebpay.test.ts`；瀏覽器流程見 `e2e/newebpay`。[操作手冊](../newebpay-runbook.md) |
+| 藍新沙箱：實際刷卡、ATM 取號與入帳、當天全額退款 | PASS | 2026-12-16，[驗收紀錄](../newebpay-staging.md) |
+| 藍新沙箱：請款後部分退款、ATM 逾期 | BLOCKED | 須等待請款與繳費期限，最快 12-17、12-18 |
+| 藍新沙箱：授權失敗後重新付款 | BLOCKED | 沙箱無法產生授權失敗，目前只有自動測試 |
 | 藍新正式收款 | BLOCKED | 等待商店審核與 owner 核准；預設關閉 |
 | PAYUNi | NOT APPLICABLE | 暫緩 |
 | 線上退款 API | BLOCKED | 綠界於其後台執行；藍新信用卡已實作但預設關閉，須沙箱驗收 |
@@ -53,6 +55,25 @@ PASS 指程式在測試環境通過，不代表已部署到正式站。
 | 隱私權政策與退換貨條款 | BLOCKED | 需由法律專業人士審閱 |
 | 庫存保留與貨到付款規則 | PASS | 已依 owner 規格實作並測試，見 [ADR 0003](../adr/0003-inventory-and-cod-policy.md) |
 | Render、Vercel 的 log 保存天數 | BLOCKED | 由平台方案決定，程式無法控制，見[說明](data-processing.md) |
+
+## 藍新正式啟用關卡
+全部為 PASS 才可請 owner 核准。**核准前 `NEWEBPAY_PRODUCTION_ENABLED` 維持關閉。**
+
+| 條件 | 狀態 | 依據 |
+|---|---|---|
+| SEC-0～SEC-10 完整整合 | BLOCKED | 各 PR CI 通過，尚未合併 |
+| 藍新 PR #17～#20 的 CI 通過 | PASS | 以各 PR 最新 commit 為準；#20 含安全修正，不可略過 |
+| 整合分支含 #20 並重跑完整 CI | BLOCKED | 待 `release/sec-cloudflare` 納入 |
+| 完整回歸測試 | PASS | 單元、整合、端對端；整合分支須重跑 |
+| migration 0005 與回復 | PASS | [已演練](../newebpay-runbook.md)；正式庫備份與還原演練仍待 owner |
+| 沙箱實際交易 | BLOCKED（部分完成） | [驗收紀錄](../newebpay-staging.md) |
+| 重複付款處理 | PASS | 自動測試與[處理程序](../newebpay-runbook.md)；沙箱已確認沿用編號可行，且兩台裝置只會成立一筆 |
+| 查詢限制與恢復 | PASS | [機制](../adr/0004-newebpay.md)；已以 3 個獨立程序驗證 |
+| 隱私權政策、退換貨條款 | BLOCKED | 須由專業人士審閱 |
+| 藍新正式商店與付款工具核准 | BLOCKED | 申請中 |
+| `api.shop.nanguado.com` 生效並更新 `API_BASE_URL` | BLOCKED | 名稱已決定；[DNS 變更](../adr/0005-api-domain.md)待 owner 核准 |
+| 正式金鑰由 owner 設定 | BLOCKED | 不可早於核准 |
+| 正式收款開關關閉 | PASS | 預設關閉；測試確認缺任一條件即停用 |
 
 ## 部署順序
 1. 更換管理員密碼，備份資料庫

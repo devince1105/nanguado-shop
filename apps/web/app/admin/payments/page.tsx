@@ -70,6 +70,16 @@ export default function PaymentsPage() {
       </div>
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
 
+      {summary?.query?.lockedUntil ? (
+        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800">
+          藍新已暫停本店的查詢功能，約 {new Date(summary.query.lockedUntil).toLocaleString("zh-TW")} 恢復。期間仍可收到付款通知，但無法自動補查付款與退款。
+        </p>
+      ) : summary?.query && summary.query.unknownUsed >= summary.query.unknownMax ? (
+        <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          未完成付款的訂單較多，查詢已排隊，庫存可能較晚釋出。已收款的查詢與退款不受影響。
+        </p>
+      ) : null}
+
       {summary && (
         <div className="overflow-x-auto rounded-2xl border border-neutral-200 bg-white">
           <table className="w-full text-right text-sm">

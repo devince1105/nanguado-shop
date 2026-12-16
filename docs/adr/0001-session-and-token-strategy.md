@@ -13,7 +13,7 @@
 因為每次請求都驗證 Session，短效 access token 加 refresh rotation 在此架構沒有額外的撤銷效益，故不採用。
 
 **第二階段**：改為 `HttpOnly; Secure; SameSite=Lax` cookie，讓前端程式讀不到 token。
-前提是 API 與前台同網站，例如 `api.nanguado.com`。在現況下它會是第三方 cookie，Safari 等瀏覽器會封鎖，登入將直接失效。
+前提是 API 與前台同網站，例如 `api.shop.nanguado.com`。在現況下它會是第三方 cookie，Safari 等瀏覽器會封鎖，登入將直接失效。
 屆時需一併加入 CSRF 防護（SameSite + Origin 檢查）與 CORS credentials。
 
 ## 剩餘風險
