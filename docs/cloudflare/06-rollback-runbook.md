@@ -19,7 +19,7 @@ npx wrangler deployments list --env production
 npx wrangler rollback <上一個正常的版本 ID> --env production
 ```
 
-幾秒內生效。`production` 環境在切換前才會建立。
+2026-12-16 已在測試站演練：約 2 秒恢復，密鑰保留。`production` 環境在切換前才會建立。回滾不會還原密鑰；若問題出在密鑰，須重新設定。
 
 ## B. 退回 Vercel
 
@@ -33,7 +33,7 @@ dig +short shop.nanguado.com CNAME
 curl -sI https://shop.nanguado.com/ | grep -i x-vercel-id
 ```
 
-5. 走一次登入、購物車、到 ECPay 付款頁。
+5. 走一次登入、購物車、到付款頁。
 
 TTL 60 秒時，多數使用者幾分鐘內恢復。憑證若已過期，Vercel 需要幾分鐘重新簽發。
 
@@ -46,9 +46,9 @@ TTL 60 秒時，多數使用者幾分鐘內恢復。憑證若已過期，Vercel 
 ## 事後
 
 - 記錄時間、症狀、影響訂單，匯出 Workers 記錄。
-- 核對該時段 ECPay 交易與訂單狀態。
+- 核對該時段金流商交易與訂單狀態。
 - 找到原因並重跑 CF-2 後，才能再次切換。
 
 ## 尚未演練
 
-PoC 沒有動過正式 DNS，以上步驟**沒有實際演練**。切換前應先用測試子網域走一遍。
+A 段已演練。B 段需要更動正式 DNS，**尚未演練**。切換前應先用測試子網域走一遍。

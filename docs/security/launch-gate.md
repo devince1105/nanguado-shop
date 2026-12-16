@@ -1,6 +1,6 @@
 # 上線驗收表
 
-更新：2026-12-15　結論：**尚不具備正式營運條件**（有 BLOCKED 項目）
+更新：2026-12-16　結論：**尚不具備正式營運條件**（有 BLOCKED 項目）
 
 狀態：PASS＝已驗證；BLOCKED＝需要 owner 或外部條件；FAIL＝未通過；NOT APPLICABLE＝不適用。
 PASS 指程式在測試環境通過，不代表已部署到正式站。
@@ -9,8 +9,10 @@ PASS 指程式在測試環境通過，不代表已部署到正式站。
 | 項目 | 狀態 | 依據 |
 |---|---|---|
 | 型別檢查、ESLint、正式版建置 | PASS | CI `verify` |
-| 單元與整合測試 | PASS | 287 項（API 269、前台 18），使用真實 PostgreSQL |
+| 單元與整合測試 | PASS | 291 項（API 271、前台 20），另有 8 項 Workers 入口測試，使用真實 PostgreSQL |
 | 端對端測試 | PASS | 31 項，真實 Chrome，在 Node 與 Cloudflare Workers 各執行一次：大量瀏覽、購物、選門市、付款通知、貨到付款、後台兩步驟驗證 |
+| 真實 Workers：CSP nonce、存取控制、安全標頭、付款表單、回滾 | PASS | [驗收結果](../cloudflare/08-live-acceptance.md) |
+| 缺少 `SSR_API_KEY` 時阻擋部署 | PASS | Workers、Vercel 正式建置與 API 皆拒絕；不符時留下錯誤紀錄 |
 | 登入、Session 撤銷、帳號復原 | PASS | `auth.test.ts` |
 | 權限：會員看不到他人資料、後台路由全數受保護 | PASS | `validation.test.ts` 自動比對所有後台路由 |
 | 付款通知：偽造簽章、竄改金額、重送 | PASS | `payments.test.ts`、`checkout.spec.ts` |
@@ -53,6 +55,7 @@ PASS 指程式在測試環境通過，不代表已部署到正式站。
 | GitHub、Neon、R2、各平台兩步驟驗證 | BLOCKED | [清單](supply-chain.md) |
 | 隱私權政策與退換貨條款 | BLOCKED | 需由法律專業人士審閱 |
 | 庫存保留與貨到付款規則 | PASS | 已依 owner 規格實作並測試，見 [ADR 0003](../adr/0003-inventory-and-cod-policy.md) |
+| Workers Paid、正式 DNS 切換 | BLOCKED | 需要 owner 核准，見[決策報告](../cloudflare/09-cutover-decision.md) |
 | Render、Vercel 的 log 保存天數 | BLOCKED | 由平台方案決定，程式無法控制，見[說明](data-processing.md) |
 
 ## 藍新正式啟用關卡
@@ -62,8 +65,8 @@ PASS 指程式在測試環境通過，不代表已部署到正式站。
 |---|---|---|
 | SEC-0～SEC-10 完整整合 | BLOCKED | 各 PR CI 通過，尚未合併 |
 | 藍新 PR #17～#20 的 CI 通過 | PASS | 以各 PR 最新 commit 為準；#20 含安全修正，不可略過 |
-| 整合分支含 #20 並重跑完整 CI | BLOCKED | 待 `release/sec-cloudflare` 納入 |
-| 完整回歸測試 | PASS | 單元、整合、端對端；整合分支須重跑 |
+| 整合分支含 #20 並重跑完整 CI | PASS | `release/sec-cloudflare`，以 PR #16 最新 commit 為準 |
+| 完整回歸測試 | PASS | 單元、整合、端對端，已在整合分支重跑 |
 | migration 0005 與回復 | PASS | [已演練](../newebpay-runbook.md)；正式庫備份與還原演練仍待 owner |
 | 沙箱實際交易 | BLOCKED | [驗收紀錄](../newebpay-staging.md) |
 | 重複付款處理 | PASS | 自動測試與[處理程序](../newebpay-runbook.md)；沿用編號須沙箱確認 |

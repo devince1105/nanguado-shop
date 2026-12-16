@@ -11,7 +11,7 @@
 | `NEXT_PUBLIC_API_URL` | API 網址 | 是 | 已設定 | 建置環境，未設定 |
 | `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Google 登入（公開值） | 使用時 | 已設定 | 建置環境，未設定 |
 | `NEXT_PUBLIC_SITE_URL` | canonical 與 sitemap 網域 | 否，預設正式網域 | 不需要 | 測試網域才需要 |
-| `SSR_API_KEY` | 商品讀取的較高額度 | 設定 `CLIENT_IP_HEADER` 前必要 | **未設定** | Worker secret，未設定 |
+| `SSR_API_KEY` | 商品讀取的較高額度 | **是**，缺少時無法部署正式站 | **未設定** | Worker secret，未設定 |
 | `SMTP_*` | 前台不使用 | — | 已設定，**請移除** | 不可設定 |
 
 **Vercel 的 Preview 與 Production 目前共用同一個 `NEXT_PUBLIC_API_URL`**，所以每個 PR 的預覽站都會讀取正式 API。
@@ -27,7 +27,7 @@
 | `JWT_SECRET` | 32 字元以上亂數 | 是 | 待確認 |
 | `API_BASE_URL` | 金流與物流通知網址，https | 是 | 待確認 |
 | `WEB_BASE_URL` | CORS、付款返回、選門市，https，只能填一個 | 是 | 待確認 |
-| `SSR_API_KEY` | 與前台相同；輪替時可填新舊兩把 | 設定 `CLIENT_IP_HEADER` 前必要 | 未設定（新變數） |
+| `SSR_API_KEY` | 與前台相同；輪替時可填新舊兩把 | **是**，缺少時拒絕啟動 | 未設定（新變數） |
 | `CLIENT_IP_HEADER` | 真實 IP 標頭 | 視部署後檢查結果 | 未設定（新變數） |
 | `AUTH_CODE_GLOBAL_HOURLY_LIMIT` | 每小時驗證信總量 | 否 | 選用 |
 | `GOOGLE_CLIENT_ID` | Google 登入 | 使用時 | 待確認 |

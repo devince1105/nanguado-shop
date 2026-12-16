@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "lint": "tsc --noEmit",
+    "live": "tsx prepare.ts && playwright test --config live.config.ts",
     "e2e": "tsx prepare.ts && playwright test && playwright test --config newebpay.config.ts && playwright test --config api-errors.config.ts"
   },
   "devDependencies": {

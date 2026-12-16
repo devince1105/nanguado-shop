@@ -1,15 +1,15 @@
 # 整合驗證：安全強化 + Workers（2026-12-15）
 
-分支 `release/sec-cloudflare`，包含 SEC-0～SEC-10 與 Workers 設定。OpenNext 1.20.20、Wrangler 4.171.1（PoC 使用的版本發布未滿 7 天，依供應鏈規則改用較早版本）。
+分支 `release/sec-cloudflare`，包含 SEC-0～SEC-10、藍新與 Workers 設定。真實 Workers 的驗收見 [08-live-acceptance.md](08-live-acceptance.md)。OpenNext 1.20.20、Wrangler 4.171.1（PoC 使用的版本發布未滿 7 天，依供應鏈規則改用較早版本）。
 
 ## 結果
-同一套端對端測試在 Node 與 Workers 執行環境各跑一次，**兩邊都是 28/28 通過**。CI 的 `e2e-workers` 會持續執行。
+同一套端對端測試在 Node 與 Workers 執行環境各跑一次，**兩邊都是 31/31 通過**。CI 的 `e2e-workers` 會持續執行。
 
 | 項目 | 結果 |
 |---|---|
 | 瀏覽、購物車、結帳、付款通知、貨到付款、選門市回傳 | PASS，綠界頁面以假頁面取代 |
 | 會員登入、後台兩步驟驗證 | PASS |
-| CSP nonce、安全標頭 | PASS：nonce 每次不同且與所有腳本相符；選門市彈窗與付款表單送出沒有違規。Google 登入的 CSP 尚未實測 |
+| CSP nonce、安全標頭 | PASS：nonce 每次不同且與所有腳本相符；選門市彈窗與付款表單送出沒有違規。Google 登入按鈕已在真實 Workers 確認可載入 |
 | CORS | PASS，網域不變 |
 | CSRF、Cookie | 不適用：登入憑證以 `Authorization` 傳送，不使用 Cookie |
 | 快取隔離 | PASS，兩位會員與訪客的回應互不混雜，個人頁為 `private, no-store` |
@@ -27,9 +27,17 @@ Workers 上約 6% 的載入出現 React #418（Node 約 0.5%）。頁面會重�
 
 ## `SSR_API_KEY` 設定方式
 必須是 Worker 執行期 secret（每個環境各設一次），不可放在建置變數或 `NEXT_PUBLIC_*`。本機預覽放在 `apps/web/.dev.vars`（已被 git 忽略）。
-**缺少或填錯時不會報錯**，只會退回一般額度。部署後請確認：一分鐘內連續開啟超過 300 次商品頁仍正常，且 API 紀錄沒有 429。此檢查只可在測試環境執行。
+
+| 情況 | 結果 |
+|---|---|
+| Workers 缺少 | Wrangler 拒絕部署；執行時缺少則全站回 503 並記錄原因 |
+| Vercel 正式部署缺少 | 建置失敗，原本的網站不受影響 |
+| 正式 API 缺少 | 拒絕啟動 |
+| 兩邊的值不同，或 API 是舊版 | 網站可瀏覽，前台每分鐘記錄一次 `SSR_API_KEY 未被 API 接受` |
+
+部署後請確認前台紀錄沒有這項錯誤。
 
 ## 限制與成本
-- 免費方案每次請求上限 10 ms CPU，實測一般頁面 10–28 ms，**需要 Workers Paid**（每月 US$5 起，見[成本](03-cost.md)）。
+- 免費方案每次請求上限 10 ms CPU，真實 Workers 中位數 22 ms，**需要 Workers Paid**（每月 US$5 起，見[成本](03-cost.md)）。
 - `production` 環境設定每次請求最多 1,000 ms CPU，避免異常時費用失控。冷啟動實測約 165 ms。
 - `production` 環境未綁定網域，也關閉 workers.dev；誤執行部署也不會對外公開。

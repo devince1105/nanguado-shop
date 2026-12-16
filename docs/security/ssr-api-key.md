@@ -8,6 +8,7 @@
 | 認證、訂單、金流、後台端點不受影響 | 同上 |
 | 金鑰錯誤、缺少、重複，或請求帶有登入資訊時，與一般訪客相同 | 同上 |
 | HTML、RSC、瀏覽器 JS 不含金鑰，且不提供 source map | `e2e/tests/shop.spec.ts` |
+| 缺少時阻擋部署；API 不接受時前台留下錯誤紀錄 | `config.test.ts`、`handler.test.mjs`、`api.test.ts` |
 | log 不含金鑰 | `storefront-limit.test.ts` |
 | 前台不跟隨轉址，不會把金鑰送到其他網域；未加密的連線不送金鑰 | `e2e/api-errors` |
 | 使用者自填的 IP 標頭不影響限流 | `storefront-limit.test.ts`；`CLIENT_IP_HEADER` 拒絕已知不可信的標頭 |
