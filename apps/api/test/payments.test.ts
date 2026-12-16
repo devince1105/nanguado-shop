@@ -268,7 +268,7 @@ describe("藍新（mock）與供應商切換", () => {
     Object.assign(config, { paymentProvider: "newebpay" });
     // 預設金流未啟用：拒絕下單，不會偷偷改用綠界
     await t.call("post", "/orders", { token, body: { ...recipient, items: [{ productId: p.id, quantity: 1 }] } }).expect(503);
-    Object.assign(config, { newebpay: { enabled: true, mode: "sandbox", merchantId: "MS100", baseUrl: "https://ccore.newebpay.com", ...keys } });
+    Object.assign(config, { newebpay: { enabled: true, mode: "sandbox", merchantId: "MS100", baseUrl: "https://ccore.newebpay.com", methods: ["credit"], expireDays: 1, refundApi: false, ...keys } });
     try {
       await notify(paidCallback(old.merchantTradeNo, 1000)).expect("1|OK");
       expect((await order(old.id)).status).toBe("paid");

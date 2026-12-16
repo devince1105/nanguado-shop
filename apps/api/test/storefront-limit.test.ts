@@ -31,6 +31,13 @@ it("前台所需的公開資料有較高額度，新舊金鑰皆可用", async (
   }
 });
 
+it("只有正確的金鑰會得到接受回覆，讓前台能發現設定錯誤", async () => {
+  const reply = async (key: string) => (await t.call("get", "/products").set("x-ssr-key", key)).headers["x-ssr-key"];
+  expect(await reply(KEY)).toBe("accepted");
+  expect(await reply("x".repeat(KEY.length))).toBeUndefined();
+  expect((await t.call("get", "/products")).headers["x-ssr-key"]).toBeUndefined();
+});
+
 it("錯誤、空白、部分相符或重複的金鑰，以及帶登入資訊時都不適用", async () => {
   for (const key of ["x".repeat(KEY.length), KEY.slice(0, -1), `${KEY}x`, `${KEY},${OLD}`, " "]) {
     expect(await limitOf("/products", { key }), key).toBe(300);

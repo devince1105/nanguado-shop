@@ -10,6 +10,7 @@ export function middleware(request: NextRequest) {
   headers.set("Content-Security-Policy", csp);
   const response = NextResponse.next({ request: { headers } });
   response.headers.set("Content-Security-Policy", csp);
+  if (process.env.SITE_ENV === "staging") response.headers.set("X-Robots-Tag", "noindex, nofollow");
   return response;
 }
 

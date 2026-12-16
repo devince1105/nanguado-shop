@@ -3,6 +3,7 @@ import type { Order, OrderItem, PaymentAttempt } from "@repo/db";
 import { EcpayService } from "@repo/ecpay";
 import { APP_CONFIG, type AppConfig } from "../config/app-config";
 import { formatTradeDate } from "../ecpay/trade-date";
+import type { PaymentMethod } from "./payment-methods";
 import { parseAmount, parseTaipeiTime, TradeUnknownError, type CheckoutForm, type PaymentProvider, type RefundOutcome, type TradeResult } from "./payment.types";
 
 /** 綠界全方位金流。規格：developers.ecpay.com.tw/2878（付款通知）、/2890（查詢訂單） */
@@ -10,6 +11,8 @@ import { parseAmount, parseTaipeiTime, TradeUnknownError, type CheckoutForm, typ
 export class EcpayProvider implements PaymentProvider {
   readonly code = "ecpay";
   readonly ack = { ok: "1|OK", rejected: "0|Rejected" };
+  readonly checkoutLifetimeMs = null;
+  readonly reusesTradeNo = false;
 
   constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {}
 
@@ -20,6 +23,9 @@ export class EcpayProvider implements PaymentProvider {
   }
   get enabled() {
     return this.config.ecpay.payment.enabled;
+  }
+  get methods(): PaymentMethod[] {
+    return this.enabled ? ["credit"] : [];
   }
   get mode() {
     return this.enabled ? this.cfg.mode : null;

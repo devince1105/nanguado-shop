@@ -166,6 +166,23 @@ export const orders = pgTable("orders", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
+/** 客人繳費所需的資訊（ATM / 超商） */
+export type PaymentInstructions = { bankCode?: string; account?: string; code?: string; barcodes?: string[]; expiresAt: string };
+export type SettlementStage = "none" | "requested" | "processing" | "done";
+/** 供應商回報的請款 / 退款 / 撥款狀態；收到付款不代表已撥款 */
+export type PaymentSettlement = {
+  /** 已取消授權，未向客人收款 */
+  voided: boolean;
+  capture: SettlementStage | null;
+  capturedAmount: number | null;
+  refund: SettlementStage | null;
+  /** 尚可退款的餘額 */
+  refundable: number | null;
+  /** 預計撥款日 YYYY-MM-DD */
+  fundDate: string | null;
+  checkedAt: string;
+};
+
 // ---------- 付款嘗試（記錄每次重新產生的綠界 MerchantTradeNo，避免覆寫導致無法對帳） ----------
 export const paymentAttempts = pgTable("payment_attempts", {
   id: varchar("id", { length: 36 })
@@ -186,12 +203,18 @@ export const paymentAttempts = pgTable("payment_attempts", {
   amount: integer("amount"),
   currency: varchar("currency", { length: 3 }).notNull().default("TWD"),
   status: varchar("status", { length: 20 })
-    .$type<"created" | "failed" | "paid" | "exception">()
+    .$type<"created" | "failed" | "expired" | "paid" | "exception">()
     .notNull()
     .default("created"),
   providerTradeNo: varchar("provider_trade_no", { length: 64 }),
   paymentType: varchar("payment_type", { length: 50 }),
   paidAt: timestamp("paid_at", { withTimezone: true }),
+  /** 客人選擇的付款方式；舊資料為 null */
+  method: varchar("method", { length: 20 }),
+  instructions: jsonb("instructions").$type<PaymentInstructions>(),
+  /** 繳費期限；取得帳號後才有值 */
+  payableUntil: timestamp("payable_until", { withTimezone: true }),
+  settlement: jsonb("settlement").$type<PaymentSettlement>(),
   refundedAmount: integer("refunded_amount").notNull().default(0),
   checkCount: integer("check_count").notNull().default(0),
   lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
@@ -212,7 +235,7 @@ export const paymentEvents = pgTable("payment_events", {
 });
 
 // ---------- 退款 ----------
-export type RefundStatus = "processing" | "succeeded" | "failed" | "unknown" | "manual_required";
+export type RefundStatus = "processing" | "submitted" | "succeeded" | "failed" | "unknown" | "manual_required";
 export const refunds = pgTable("refunds", {
   id: varchar("id", { length: 36 })
     .primaryKey()
@@ -229,6 +252,8 @@ export const refunds = pgTable("refunds", {
   reason: varchar("reason", { length: 200 }),
   idempotencyKey: varchar("idempotency_key", { length: 64 }).notNull().unique(),
   providerRef: varchar("provider_ref", { length: 64 }),
+  /** 供應商結果的說明，供管理員判斷下一步 */
+  note: varchar("note", { length: 200 }),
   requestedBy: varchar("requested_by", { length: 36 }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

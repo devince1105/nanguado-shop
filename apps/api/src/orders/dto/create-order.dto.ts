@@ -2,6 +2,7 @@ import type { SelectedVariant } from "@repo/db";
 import { Transform, Type } from "class-transformer";
 import { ArrayMaxSize, IsArray, IsEmail, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateNested } from "class-validator";
 import { CVS_SUB_TYPES } from "../../ecpay/ecpay-logistics.service";
+import { PAYMENT_METHOD_IDS, type PaymentMethod } from "../../payments/payment-methods";
 import { IsRecord, isShortText } from "../../common/validation";
 
 const Trim = () => Transform(({ value }) => (typeof value === "string" ? value.trim() : value));
@@ -81,6 +82,12 @@ export class CreateOrderDto {
   @OnlyWhen(isDonation) @IsOptional() @Matches(/^\d{3,7}$/, { message: "愛心碼格式不正確" })
   donationCode?: string;
 
-  @IsOptional() @IsIn(["credit_card", "cvs_cod"])
-  paymentMethod?: "credit_card" | "cvs_cod";
+  /** credit_card 為舊版前端使用的信用卡代號；cvs_cod 為超商貨到付款 */
+  @IsOptional() @IsIn([...PAYMENT_METHOD_IDS, "credit_card", "cvs_cod"])
+  paymentMethod?: PaymentMethod | "credit_card" | "cvs_cod";
+}
+
+export class RepayDto {
+  @IsOptional() @IsIn(PAYMENT_METHOD_IDS)
+  paymentMethod?: PaymentMethod;
 }

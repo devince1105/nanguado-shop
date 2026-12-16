@@ -17,6 +17,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     return {
       title: product.name,
       description: product.description ?? undefined,
+      alternates: { canonical: `/products/${encodeURIComponent(product.slug)}` },
     };
   } catch (err) {
     return { title: isNotFound(err) ? "商品不存在" : "暫時無法載入" };

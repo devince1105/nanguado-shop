@@ -1,6 +1,6 @@
-import { resolve } from "path";
 import { defineConfig } from "@playwright/test";
-import { API, SSR_API_KEY, WEB } from "./env";
+import { API, WEB } from "./env";
+import { webServer } from "./web-server";
 
 /** API 故障、限流與轉址時的前台行為；以假 API 取代真正的 API */
 export default defineConfig({
@@ -11,6 +11,6 @@ export default defineConfig({
   use: { baseURL: WEB, channel: "chrome", locale: "zh-TW", trace: "off" },
   webServer: [
     { command: "node api-errors/stub-api.mjs", cwd: __dirname, url: `${API}/seen`, reuseExistingServer: false },
-    { command: "npx next start -p 3000", cwd: resolve(__dirname, "../apps/web"), url: `${WEB}/login`, env: { NODE_ENV: "production", SSR_API_KEY }, reuseExistingServer: false },
+    webServer,
   ],
 });

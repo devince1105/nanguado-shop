@@ -15,10 +15,11 @@ export async function reconcileLegacyOrders(client: Pick<Client, "query">) {
         (o.payment_type = 'CVS_COD' AND NOT EXISTS (SELECT 1 FROM payment_attempts a WHERE a.order_id = o.id AND a.provider = 'cod'))
         OR (o.is_paid AND o.payment_type IS DISTINCT FROM 'CVS_COD'
             AND NOT EXISTS (SELECT 1 FROM payment_attempts a WHERE a.order_id = o.id AND a.status IN ('paid', 'exception'))))`);
+    // 舊版重新付款只更換訂單上的編號，因此以編號（而非訂單）判斷是否缺少紀錄；待付款訂單以換號時間起算，才會自動對帳
     const inserted = await client.query(`
       INSERT INTO payment_attempts (id, order_id, merchant_trade_no, created_at)
-      SELECT gen_random_uuid(), o.id, o.merchant_trade_no, o.created_at FROM orders o
-      WHERE NOT EXISTS (SELECT 1 FROM payment_attempts a WHERE a.order_id = o.id)
+      SELECT gen_random_uuid(), o.id, o.merchant_trade_no, CASE WHEN o.status = 'pending' THEN o.updated_at ELSE o.created_at END FROM orders o
+      WHERE NOT EXISTS (SELECT 1 FROM payment_attempts a WHERE a.merchant_trade_no = o.merchant_trade_no)
       ON CONFLICT (merchant_trade_no) DO NOTHING`);
     const items = await client.query(`
       UPDATE order_items i SET stock_deducted = i.quantity FROM orders o, legacy l

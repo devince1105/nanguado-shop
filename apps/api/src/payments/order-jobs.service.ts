@@ -5,6 +5,7 @@ import { EcpayInvoiceService } from "../ecpay/ecpay-invoice.service";
 import { EcpayLogisticsService, type LogisticsOrder } from "../ecpay/ecpay-logistics.service";
 import { MailService } from "../mail/mail.service";
 import { paidEmail } from "./paid-email";
+import { isFullyRefunded } from "./refund-state";
 
 const BACKOFF_MINUTES = [1, 5, 30, 120, 360];
 const MAX_ATTEMPTS = BACKOFF_MINUTES.length + 1;
@@ -160,6 +161,8 @@ export class OrderJobsService implements OnModuleInit, OnModuleDestroy {
     if (order.logisticsId) return;
     const cod = order.paymentType === "CVS_COD";
     if (!cod && !order.isPaid) return;
+    // 重試可能晚於退款：已全額退款或退款處理中的訂單不再建立物流單
+    if (await isFullyRefunded(getDb(), order.id)) return;
     const existing = job.attempts > 1 || cod ? await this.logistics.findByOrder(order) : null;
     const info = existing ?? (await this.logistics.createLogisticsOrder(order, order.items, cod ? "Y" : "N"));
     await this.saveShipment(getDb(), order.id, info);

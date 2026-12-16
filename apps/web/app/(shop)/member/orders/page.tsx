@@ -6,7 +6,8 @@ import React, { useEffect, useState } from "react";
 import { useAuthStore } from "@/lib/store/auth";
 import { API_URL, formatPrice } from "@/lib/api";
 import { useToastStore } from "@/lib/store/toast";
-import { CANCEL_REASONS, type PaymentForm, type Order } from "@/lib/types";
+import { PAYMENT_STATES } from "@/lib/payment";
+import { CANCEL_REASONS, type Order } from "@/lib/types";
 
 const STATUS_LABELS: Record<string, { text: string; className: string }> = {
   pending: { text: "待付款", className: "bg-amber-50 text-amber-700 border-amber-100" },
@@ -14,6 +15,12 @@ const STATUS_LABELS: Record<string, { text: string; className: string }> = {
   shipped: { text: "已出貨", className: "bg-blue-50 text-blue-700 border-blue-100" },
   completed: { text: "已完成", className: "bg-neutral-50 text-neutral-700 border-neutral-100" },
   cancelled: { text: "已取消", className: "bg-red-50 text-red-700 border-red-100" },
+};
+
+const PAYMENT_TONES = {
+  ok: "bg-green-50 text-green-700 border-green-100",
+  wait: "bg-amber-50 text-amber-700 border-amber-100",
+  bad: "bg-red-50 text-red-700 border-red-100",
 };
 
 export default function MemberOrdersPage() {
@@ -55,46 +62,6 @@ export default function MemberOrdersPage() {
 
   const toggleExpand = (orderId: string) => {
     setExpandedOrderId(expandedOrderId === orderId ? null : orderId);
-  };
-
-  const submitPaymentForm = (payment: PaymentForm) => {
-    const form = document.createElement("form");
-    form.method = "POST";
-    form.action = payment.action;
-    form.style.display = "none";
-
-    Object.entries(payment.params).forEach(([key, value]) => {
-      const input = document.createElement("input");
-      input.type = "hidden";
-      input.name = key;
-      input.value = String(value);
-      form.appendChild(input);
-    });
-
-    document.body.appendChild(form);
-    form.submit();
-  };
-
-  const handleRepay = async (orderId: string) => {
-    if (!token) return;
-    try {
-      const res = await fetch(`${API_URL}/api/v1/orders/${orderId}/repay`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.message || "重新付款失敗");
-      }
-      const data = await res.json();
-      if (data.success && data.payment) {
-        submitPaymentForm(data.payment);
-      }
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "重新付款失敗", "error");
-    }
   };
 
   if (loading) {
@@ -166,6 +133,7 @@ export default function MemberOrdersPage() {
               text: order.status,
               className: "bg-neutral-50 text-neutral-700 border-neutral-100",
             };
+            const payment = PAYMENT_STATES[order.paymentInfo?.state ?? (order.isPaid ? "paid" : "awaiting")];
             const isExpanded = expandedOrderId === order.id;
 
             return (
@@ -206,13 +174,9 @@ export default function MemberOrdersPage() {
                       {statusInfo.text}
                     </span>
                     <span
-                      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
-                        order.isPaid
-                          ? "bg-green-50 text-green-700 border-green-100"
-                          : "bg-red-50 text-red-700 border-red-100"
-                      }`}
+                      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${PAYMENT_TONES[payment.tone]}`}
                     >
-                      {order.isPaid ? "已付款" : "未付款"}
+                      {payment.badge}
                     </span>
                     {order.status === "cancelled" && order.cancelReason && CANCEL_REASONS[order.cancelReason] && (
                       <span className="text-xs text-neutral-500">{CANCEL_REASONS[order.cancelReason]}</span>
@@ -223,17 +187,15 @@ export default function MemberOrdersPage() {
                       </span>
                     )}
 
-                    {/* 未付款且有支付表單時顯示付款按鈕 */}
-                    {order.canRepay && (
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleRepay(order.id);
-                        }}
+                    {/* 付款方式與繳費資訊都在訂單頁 */}
+                    {(order.canRepay || order.paymentInfo?.state === "issued") && (
+                      <Link
+                        href={`/orders/${order.id}/success`}
+                        onClick={(e) => e.stopPropagation()}
                         className="ml-2 inline-flex items-center rounded-full bg-pumpkin-600 px-3 py-1 text-xs font-semibold text-white shadow-sm hover:bg-pumpkin-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pumpkin-600 transition-colors"
                       >
-                        前往付款
-                      </button>
+                        {order.canRepay ? "前往付款" : "繳費資訊"}
+                      </Link>
                     )}
 
                     {/* 展開箭頭 */}
@@ -343,9 +305,9 @@ export default function MemberOrdersPage() {
                           <span>應付總額：</span>
                           <span>{formatPrice(order.totalAmount)}</span>
                         </p>
-                        {order.isPaid && order.paymentType && (
+                        {order.paymentInfo?.label && (
                           <p className="text-xs text-neutral-400">
-                            付款方式：{order.paymentType}
+                            付款方式：{order.paymentInfo.label}
                           </p>
                         )}
                       </div>
