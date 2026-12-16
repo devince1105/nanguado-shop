@@ -1,12 +1,11 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
-import { getDb, orderItems, orders, paymentAttempts, paymentEvents, refunds, type PaymentAttempt, type Refund, type RefundStatus, type Tx } from "@repo/db";
+import { getDb, orderItems, orders, paymentAttempts, refunds, type PaymentAttempt, type Refund, type RefundStatus, type Tx } from "@repo/db";
 import { and, asc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { PaymentRouter } from "./payment-router";
 import { PaymentTransactionService } from "./payment-transaction.service";
 import type { RefundOutcome } from "./payment.types";
+import { HOLDING, untrackedPayments } from "./refund-state";
 
-/** 尚未確定失敗的退款都要佔用額度，避免重複退款 */
-const HOLDING: RefundStatus[] = ["processing", "submitted", "unknown", "manual_required", "succeeded"];
 const HOUR_MS = 3600_000;
 /** 供應商呼叫最長約 1 分鐘；超過此時間仍在處理中，代表程式中斷 */
 const STALE_MS = 5 * 60_000;
@@ -201,13 +200,7 @@ export class RefundService implements OnModuleInit, OnModuleDestroy {
       .select({ online: sql<number>`count(*)::int` })
       .from(paymentAttempts)
       .where(and(eq(paymentAttempts.orderId, orderId), inArray(paymentAttempts.status, ["paid", "exception"]), sql`${paymentAttempts.refundedAmount} < coalesce(${paymentAttempts.amount}, 0)`));
-    // 人工確認的收款，以及同一組編號的第二筆收款，都沒有自己的付款紀錄
-    const [{ other }] = await tx
-      .select({ other: sql<number>`count(*)::int` })
-      .from(paymentEvents)
-      .leftJoin(paymentAttempts, eq(paymentAttempts.id, paymentEvents.attemptId))
-      .where(or(and(eq(paymentEvents.source, "manual"), sql`${paymentEvents.summary}->>'orderId' = ${orderId}`), and(eq(paymentEvents.outcome, "second_charge"), eq(paymentAttempts.orderId, orderId))));
-    const kept = online + other;
+    const kept = online + (await untrackedPayments(tx, orderId));
     if (order.status === "cancelled") return kept ? "paid_after_cancel" : null;
     if (kept > 1) return "duplicate_payment";
     if (order.status !== "paid") return null;

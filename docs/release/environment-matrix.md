@@ -11,6 +11,7 @@
 | `NEXT_PUBLIC_API_URL` | API 網址 | 是 | 已設定 | 建置環境，未設定 |
 | `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Google 登入（公開值） | 使用時 | 已設定 | 建置環境，未設定 |
 | `NEXT_PUBLIC_SITE_URL` | canonical 與 sitemap 網域 | 否，預設正式網域 | 不需要 | 測試網域才需要 |
+| `SITE_ENV` | 測試站設 `staging`：顯示橫幅並禁止收錄 | 正式站**不可設定** | 未設定 | 不需要（測試站本身即不收錄） |
 | `SSR_API_KEY` | 商品讀取的較高額度 | **是**，缺少時無法部署正式站 | **未設定** | Worker secret，未設定 |
 | `SMTP_*` | 前台不使用 | — | 已設定，**請移除** | 不可設定 |
 

@@ -9,10 +9,10 @@ PASS 指程式在測試環境通過，不代表已部署到正式站。
 | 項目 | 狀態 | 依據 |
 |---|---|---|
 | 型別檢查、ESLint、正式版建置 | PASS | CI `verify` |
-| 單元與整合測試 | PASS | 291 項（API 271、前台 20），另有 8 項 Workers 入口測試，使用真實 PostgreSQL |
+| 單元與整合測試 | PASS | 297 項（API 276、前台 21），另有 8 項 Workers 入口測試，使用真實 PostgreSQL |
 | 端對端測試 | PASS | 31 項，真實 Chrome，在 Node 與 Cloudflare Workers 各執行一次：大量瀏覽、購物、選門市、付款通知、貨到付款、後台兩步驟驗證 |
 | 真實 Workers：CSP nonce、存取控制、安全標頭、付款表單、回滾 | PASS | [驗收結果](../cloudflare/08-live-acceptance.md) |
-| 缺少 `SSR_API_KEY` 時阻擋部署 | PASS | Workers、Vercel 正式建置與 API 皆拒絕；不符時留下錯誤紀錄 |
+| 缺少 `SSR_API_KEY` 時阻擋部署 | PASS | Workers、Vercel 正式建置（CI 檢查）與 API 皆拒絕；不符時留下錯誤紀錄 |
 | 登入、Session 撤銷、帳號復原 | PASS | `auth.test.ts` |
 | 權限：會員看不到他人資料、後台路由全數受保護 | PASS | `validation.test.ts` 自動比對所有後台路由 |
 | 付款通知：偽造簽章、竄改金額、重送 | PASS | `payments.test.ts`、`checkout.spec.ts` |

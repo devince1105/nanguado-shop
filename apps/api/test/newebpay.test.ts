@@ -1,13 +1,15 @@
-import { getDb, orderItems, orders, paymentAttempts, paymentEvents, products, rateLimits, refunds, type Order } from "@repo/db";
+import { getDb, orderItems, orderJobs, orders, paymentAttempts, paymentEvents, products, rateLimits, refunds, type Order } from "@repo/db";
 import { randomUUID } from "crypto";
 import { eq } from "drizzle-orm";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { APP_CONFIG, loadConfig, type AppConfig } from "../src/config/app-config";
+import { EcpayLogisticsService } from "../src/ecpay/ecpay-logistics.service";
 import { MailService } from "../src/mail/mail.service";
 import { OrderExpiryService } from "../src/orders/order-expiry.service";
 import { checkCode, checkValue, decryptTradeInfo, encryptTradeInfo, tradeSha } from "../src/payments/newebpay-crypto";
 import { NewebpayProvider, parseReply } from "../src/payments/newebpay.provider";
+import { OrderJobsService } from "../src/payments/order-jobs.service";
 import { PaymentAlertService } from "../src/payments/payment-alert.service";
 import { PaymentTransactionService } from "../src/payments/payment-transaction.service";
 import { RefundService } from "../src/payments/refund.service";
@@ -263,6 +265,21 @@ describe("ATM 取號", () => {
     await send("customer", issued(o, { Amt: 1 }));
     await send("customer", issued(o, { MerchantID: "MS999" })).expect("Location", "http://localhost:3000/member/orders");
     expect((await attemptOf(o.id)).instructions).toBeNull();
+  });
+  it("沙箱的測試帳號含英文字母：取號與查詢都要能顯示；正式環境只接受數字", async () => {
+    const CodeNo = "TestAccount12345";
+    const { o } = await place("atm");
+    await send("customer", issued(o, { BankCode: "004", CodeNo })).expect(303);
+    expect((await attemptOf(o.id)).instructions).toMatchObject({ bankCode: "004", account: CodeNo });
+
+    const { o: lost } = await place("atm");
+    gateway((_, b) => queried(b, { TradeStatus: "0", PaymentType: "VACC", PayTime: "0000-00-00 00:00:00", PayInfo: `(004)${CodeNo}`, ExpireDate: `${taipeiDate(1)} 23:59:59` }));
+    await t.call("post", `/admin/payments/${(await attemptOf(lost.id)).id}/reconcile`, { token: admin }).expect(201);
+    expect((await attemptOf(lost.id)).instructions).toMatchObject({ bankCode: "004", account: CodeNo });
+
+    cfg().mode = "production";
+    expect(provider.parseCallback(issued(o, { BankCode: "004", CodeNo }))!.instructions).toBeUndefined();
+    expect(provider.parseCallback(issued(o))!.instructions).toMatchObject({ account: "9900012345678" });
   });
   it("CustomerURL 遺失：逾期處理時由查詢補回，不取消訂單", async () => {
     const { o, p } = await place("atm");
@@ -621,9 +638,9 @@ describe("信用卡退款", () => {
   const CLOSE = "/API/CreditCard/Close";
   const CANCEL = "/API/CreditCard/Cancel";
   async function paidOrder(method = "credit") {
-    const { o } = await place(method);
+    const { o, p } = await place(method);
     await send("notify", paid(o, method === "atm" ? { PaymentType: "VACC" } : {})).expect(200);
-    return { o, attempt: await attemptOf(o.id) };
+    return { o, p, attempt: await attemptOf(o.id) };
   }
   const ask = (o: Placed, attemptId: string, amount: number) => t.call("post", `/admin/orders/${o.id}/refunds`, { token: admin, body: { attemptId, amount, idempotencyKey: randomUUID() } });
   const reply = (b: Record<string, string>, Status = "SUCCESS") => ({ Status, Message: "", Result: { MerchantID: MID, Amt: b.Amt, MerchantOrderNo: b.MerchantOrderNo, TradeNo: b.TradeNo } });
@@ -638,6 +655,50 @@ describe("信用卡退款", () => {
     expect(calls[1].body).toMatchObject({ Version: "1.0", Amt: "1000", IndexType: "1", MerchantOrderNo: o.merchantTradeNo });
     expect(calls[1].body).not.toHaveProperty("TradeNo");
     expect((await attemptOf(o.id)).refundedAmount).toBe(1000);
+  });
+  const ship = (id: string, status = "shipped") => t.call("patch", `/admin/orders/${id}/status`, { token: admin, body: { status } });
+  it("全額退款後不可出貨或完成，只能取消；取消後回補庫存", async () => {
+    const { o, attempt, p } = await paidOrder();
+    flow("0");
+    await ask(o, attempt.id, 1000).expect(201);
+    for (const status of ["shipped", "completed"]) expect((await ship(o.id, status).expect(409)).body.message).toContain("退款");
+    expect(await stock(p.id)).toBe(4);
+    await ship(o.id, "cancelled").expect(200);
+    expect(await stock(p.id)).toBe(5);
+    expect(await order(o.id)).toMatchObject({ status: "cancelled", reviewReason: null });
+  });
+  it("全額退款結果未定時不可出貨；部分退款或退款失敗仍可出貨", async () => {
+    const pending = await paidOrder();
+    flow("3");
+    expect((await ask(pending.o, pending.attempt.id, 1000).expect(201)).body.status).toBe("submitted");
+    await ship(pending.o.id).expect(409);
+    const part = await paidOrder();
+    await ask(part.o, part.attempt.id, 400).expect(201);
+    await ship(part.o.id).expect(200);
+    const failed = await paidOrder();
+    flow("1");
+    expect((await ask(failed.o, failed.attempt.id, 300).expect(201)).body.status).toBe("failed");
+    await ship(failed.o.id).expect(200);
+  });
+  it("全額退款後，重試中的物流作業不可再建立物流單", async () => {
+    const { o, attempt } = await paidOrder();
+    const create = vi.spyOn(t.app.get(EcpayLogisticsService), "createLogisticsOrder").mockResolvedValue({ logisticsId: "L1", logisticsNo: "N1", logisticsValidationNo: "" });
+    vi.spyOn(t.app.get(EcpayLogisticsService), "findByOrder").mockResolvedValue(null);
+    flow("0");
+    await ask(o, attempt.id, 1000).expect(201);
+    const jobs = t.app.get(OrderJobsService);
+    await getDb().delete(orderJobs).where(eq(orderJobs.orderId, o.id));
+    await jobs.enqueue(getDb(), o.id, "logistics");
+    await jobs.drain();
+    expect(create).not.toHaveBeenCalled();
+    expect((await order(o.id)).logisticsId).toBeNull();
+  });
+  it("同時有人工收款時，退掉線上付款後仍可出貨", async () => {
+    const { o, attempt } = await paidOrder();
+    await getDb().insert(paymentEvents).values({ provider: "manual", source: "manual", outcome: "paid", summary: { orderId: o.id } });
+    flow("0");
+    await ask(o, attempt.id, 1000).expect(201);
+    await ship(o.id).expect(200);
   });
   it("等待請款：先取消請款再取消授權；部分退款不送出", async () => {
     const { o, attempt } = await paidOrder();

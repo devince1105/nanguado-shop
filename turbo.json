@@ -13,6 +13,11 @@
       "dependsOn": [
         "^build"
       ],
+      "env": [
+        "SITE_ENV",
+        "SSR_API_KEY",
+        "VERCEL_ENV"
+      ],
       "outputs": [
         "dist/**",
         ".next/**",

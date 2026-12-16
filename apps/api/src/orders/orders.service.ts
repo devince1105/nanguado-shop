@@ -26,6 +26,7 @@ import { LogisticsRejectedError, EcpayLogisticsService } from "../ecpay/ecpay-lo
 import { InventoryService, type StockLine } from "../inventory/inventory.service";
 import { OrderJobsService } from "../payments/order-jobs.service";
 import { PaymentTransactionService } from "../payments/payment-transaction.service";
+import { isFullyRefunded } from "../payments/refund-state";
 import { paymentView } from "../payments/payment-view";
 import type { PaymentMethod } from "../payments/payment-methods";
 import { generateMerchantTradeNo } from "../payments/trade-no";
@@ -477,6 +478,9 @@ export class OrdersService {
       if (!allowed.includes(next)) throw new ConflictException(`訂單無法由「${current}」改為「${next}」`);
 
       if (next === "paid") return this.payments.settleManually(tx, order, adminId);
+      if (current === "paid" && next !== "cancelled" && (await isFullyRefunded(tx, id))) {
+        throw new ConflictException("這筆訂單已全額退款或退款處理中，不可出貨；請改為「已取消」");
+      }
       await tx.update(orders).set({ status: next, updatedAt: new Date(), ...(next === "completed" ? { completedAt: new Date() } : {}) }).where(eq(orders.id, id));
       if (next === "cancelled") await this.onCancelled(tx, order);
     });
